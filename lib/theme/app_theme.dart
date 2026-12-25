@@ -15,7 +15,6 @@ enum AppFontPair {
 }
 
 class AppTheme {
-  // Calm purple / lavender accents
   static const Color primaryPurple = Color(0xFF7C3AED);
   static const Color secondaryLavender = Color(0xFF8B5CF6);
   static const Color darkLavender = Color(0xFFA78BFA);
@@ -32,39 +31,39 @@ class AppTheme {
         ? const Color(0xFF110F18)
         : isSepia
             ? const Color(0xFFF6EFE2)
-            : const Color(0xFFFAF8FC);
+            : const Color(0xFFFAF9FC);
 
     final Color cardBg = isDark
-        ? const Color(0xFF1A1724)
+        ? const Color(0xFF191622)
         : isSepia
-            ? const Color(0xFFFDF8EE)
+            ? const Color(0xFFFCF7EC)
             : Colors.white;
 
     final Color surfaceAlt = isDark
-        ? const Color(0xFF262134)
+        ? const Color(0xFF231F30)
         : isSepia
             ? const Color(0xFFEFE4D0)
-            : const Color(0xFFF2EDF9);
+            : const Color(0xFFF3F0F8);
 
     final Color accent = isDark ? darkLavender : primaryPurple;
 
     final Color onSurface = isDark
-        ? const Color(0xFFF3EFFA)
+        ? const Color(0xFFF2EEF9)
         : isSepia
-            ? const Color(0xFF2C2218)
-            : const Color(0xFF1C1726);
+            ? const Color(0xFF2A2118)
+            : const Color(0xFF1A1625);
 
     final Color mutedText = isDark
-        ? const Color(0xFFA99FC0)
+        ? const Color(0xFFA49BB8)
         : isSepia
-            ? const Color(0xFF6B5946)
-            : const Color(0xFF625972);
+            ? const Color(0xFF6B5A48)
+            : const Color(0xFF665E75);
 
     final Color outlineColor = isDark
-        ? const Color(0xFF342D46)
+        ? const Color(0xFF2E283E)
         : isSepia
-            ? const Color(0xFFDCCDB4)
-            : const Color(0xFFE5DCF2);
+            ? const Color(0xFFDDD0B8)
+            : const Color(0xFFE7E2F0);
 
     final colorScheme = ColorScheme(
       brightness: isDark ? Brightness.dark : Brightness.light,
@@ -81,9 +80,8 @@ class AppTheme {
       outline: outlineColor,
     );
 
-    final baseTextTheme = isDark
-        ? ThemeData.dark().textTheme
-        : ThemeData.light().textTheme;
+    final baseTextTheme =
+        isDark ? ThemeData.dark().textTheme : ThemeData.light().textTheme;
 
     final String? fontFamily = fontPair == AppFontPair.tajawalInter
         ? (isArabic
@@ -105,23 +103,49 @@ class AppTheme {
         displayColor: onSurface,
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: cardBg,
+        backgroundColor: scaffoldBg,
         foregroundColor: onSurface,
         elevation: 0,
-        scrolledUnderElevation: 1,
+        scrolledUnderElevation: 0.5,
         surfaceTintColor: Colors.transparent,
+        shape: Border(
+          bottom: BorderSide(color: outlineColor.withValues(alpha: 0.6), width: 1),
+        ),
       ),
       cardTheme: CardThemeData(
         color: cardBg,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: outlineColor.withValues(alpha: 0.7)),
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: outlineColor, width: 1),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: outlineColor,
+        thickness: 1,
+        space: 1,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: cardBg,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: outlineColor),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: outlineColor),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: accent, width: 1.5),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: cardBg,
-        indicatorColor: accent.withValues(alpha: 0.16),
+        height: 64,
+        elevation: 0,
+        indicatorColor: accent.withValues(alpha: 0.12),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return textTheme.labelMedium?.copyWith(

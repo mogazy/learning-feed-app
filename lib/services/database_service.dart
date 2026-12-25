@@ -1,5 +1,3 @@
-import 'dart:convert';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/content_item.dart';
@@ -23,7 +21,7 @@ class DatabaseService {
 
     return openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE content_items (
@@ -34,12 +32,15 @@ class DatabaseService {
             source_name TEXT NOT NULL,
             type TEXT NOT NULL,
             doi TEXT,
+            authors TEXT,
+            published_date TEXT,
             content_text TEXT,
             ai_summary TEXT,
             ai_explanation TEXT,
             notes TEXT,
             keywords TEXT,
             is_saved INTEGER NOT NULL DEFAULT 0,
+            is_downloaded INTEGER NOT NULL DEFAULT 0,
             is_liked INTEGER NOT NULL DEFAULT 0,
             is_viewed INTEGER NOT NULL DEFAULT 0,
             viewed_at TEXT,
@@ -62,43 +63,15 @@ class DatabaseService {
         if (oldVersion < 2) {
           await db.execute('ALTER TABLE content_items ADD COLUMN notes TEXT');
         }
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE content_items ADD COLUMN authors TEXT');
+          await db.execute('ALTER TABLE content_items ADD COLUMN published_date TEXT');
+          await db.execute(
+            'ALTER TABLE content_items ADD COLUMN is_downloaded INTEGER NOT NULL DEFAULT 0',
+          );
+        }
       },
     );
-  }
-
-  Future<void> seedInitialDataIfEmpty() async {
-    final db = await database;
-    final kwCount = Sqflite.firstIntValue(
-      await db.rawQuery('SELECT COUNT(*) FROM keywords'),
-    );
-    if ((kwCount ?? 0) == 0) {
-      try {
-        final raw = await rootBundle.loadString('assets/seed/keywords.json');
-        final decoded = jsonDecode(raw) as Map<String, dynamic>;
-        final list = decoded['keywords'] as List<dynamic>;
-        final batch = db.batch();
-        for (final item in list) {
-          final kw = KeywordItem.fromMap(item as Map<String, dynamic>);
-          batch.insert('keywords', kw.toMap(),
-              conflictAlgorithm: ConflictAlgorithm.ignore);
-        }
-        await batch.commit(noResult: true);
-      } catch (_) {}
-    }
-
-    final itemCount = Sqflite.firstIntValue(
-      await db.rawQuery('SELECT COUNT(*) FROM content_items'),
-    );
-    if ((itemCount ?? 0) == 0) {
-      final now = DateTime.now();
-      final samples = _sampleCuratedItems(now);
-      final batch = db.batch();
-      for (final item in samples) {
-        batch.insert('content_items', item.toMap(),
-            conflictAlgorithm: ConflictAlgorithm.replace);
-      }
-      await batch.commit(noResult: true);
-    }
   }
 
   Future<List<ContentItem>> getAllItems() async {
@@ -117,12 +90,23 @@ class DatabaseService {
     return rows.map(ContentItem.fromMap).toList();
   }
 
+  Future<List<ContentItem>> getDownloadedItems() async {
+    final db = await database;
+    final rows = await db.query(
+      'content_items',
+      where: 'is_downloaded = 1',
+      orderBy: 'created_at DESC',
+    );
+    return rows.map(ContentItem.fromMap).toList();
+  }
+
   Future<List<ContentItem>> searchLocalItems(String query,
       {ContentType? filterType}) async {
     final db = await database;
     final q = '%${query.trim()}%';
-    String where = '(title LIKE ? OR source_name LIKE ? OR keywords LIKE ? OR doi LIKE ?)';
-    final args = <dynamic>[q, q, q, q];
+    String where =
+        '(title LIKE ? OR source_name LIKE ? OR keywords LIKE ? OR doi LIKE ? OR notes LIKE ?)';
+    final args = <dynamic>[q, q, q, q, q];
     if (filterType != null) {
       where += ' AND type = ?';
       args.add(filterType.dbValue);
@@ -131,7 +115,7 @@ class DatabaseService {
       'content_items',
       where: where,
       whereArgs: args,
-      orderBy: 'is_saved DESC, created_at DESC',
+      orderBy: 'is_saved DESC, is_downloaded DESC, created_at DESC',
     );
     return rows.map(ContentItem.fromMap).toList();
   }
@@ -142,6 +126,59 @@ class DatabaseService {
       'content_items',
       item.toMap(),
       conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Caches live feed items without overwriting local user flags (saved, downloaded, liked, viewed, notes, AI).
+  Future<void> cacheLiveItems(List<ContentItem> incoming) async {
+    if (incoming.isEmpty) return;
+    final db = await database;
+    for (final item in incoming) {
+      final existingRows = await db.query(
+        'content_items',
+        where: 'id = ? OR url = ?',
+        whereArgs: [item.id, item.url],
+        limit: 1,
+      );
+      if (existingRows.isNotEmpty) {
+        final existing = ContentItem.fromMap(existingRows.first);
+        final merged = item.copyWith(
+          id: existing.id,
+          isSaved: existing.isSaved,
+          isDownloaded: existing.isDownloaded,
+          isLiked: existing.isLiked,
+          isViewed: existing.isViewed,
+          viewedAt: existing.viewedAt,
+          notes: existing.notes,
+          aiSummary: existing.aiSummary,
+          aiExplanation: existing.aiExplanation,
+          contentText: (existing.contentText != null &&
+                  existing.contentText!.length > (item.contentText?.length ?? 0))
+              ? existing.contentText
+              : item.contentText,
+        );
+        await db.insert(
+          'content_items',
+          merged.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      } else {
+        await db.insert(
+          'content_items',
+          item.toMap(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    }
+  }
+
+  /// Clears unpinned/non-user-saved feed cache when interests change so fresh items take over.
+  Future<void> clearNonPinnedFeedCache() async {
+    final db = await database;
+    await db.delete(
+      'content_items',
+      where:
+          'is_saved = 0 AND is_downloaded = 0 AND is_liked = 0 AND (notes IS NULL OR notes = "")',
     );
   }
 
@@ -208,7 +245,8 @@ class DatabaseService {
   Future<void> clearOldHistory(int days) async {
     if (days <= 0) return;
     final db = await database;
-    final cutoff = DateTime.now().subtract(Duration(days: days)).toIso8601String();
+    final cutoff =
+        DateTime.now().subtract(Duration(days: days)).toIso8601String();
     await db.update(
       'content_items',
       {'is_viewed': 0, 'viewed_at': null},
@@ -221,7 +259,6 @@ class DatabaseService {
     final db = await database;
     await db.delete('content_items');
     await db.delete('keywords');
-    await seedInitialDataIfEmpty();
   }
 
   Future<Map<String, dynamic>> exportBackupJson() async {
@@ -229,7 +266,7 @@ class DatabaseService {
     final keywords = await getAllKeywords();
     return {
       'app': 'lavexa',
-      'version': 1,
+      'version': 2,
       'exported_at': DateTime.now().toIso8601String(),
       'content_items': items.map((e) => e.toMap()).toList(),
       'keywords': keywords.map((e) => e.toMap()).toList(),
@@ -260,96 +297,5 @@ class DatabaseService {
         }
       }
     });
-  }
-
-  List<ContentItem> _sampleCuratedItems(DateTime now) {
-    return [
-      ContentItem(
-        id: 'paper-attention-2017',
-        title: 'Attention Is All You Need: Transformer Architectures in Modern AI',
-        url: 'https://arxiv.org/abs/1706.03762',
-        thumbnailUrl: 'https://images.unsplash.com/photo-1677442136019-21780ecad995?w=800',
-        sourceName: 'NeurIPS / arXiv',
-        type: ContentType.research,
-        doi: '10.48550/arXiv.1706.03762',
-        keywords: ['Artificial Intelligence', 'Machine Learning'],
-        contentText: '''## Abstract
-The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. The best performing models also connect the encoder and decoder through an attention mechanism.
-
-We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely.
-
-## Key Contributions
-- **Self-Attention Mechanism**: Allows the model to weigh the importance of different words in a sequence regardless of their distance.
-- **Parallelization**: Unlike RNNs, Transformers process all tokens simultaneously, drastically reducing training time.
-- **Multi-Head Attention**: Enables the model to jointly attend to information from different representation subspaces.
-
-## Conclusion
-The Transformer generalizes well to other tasks and forms the foundation of modern Large Language Models.''',
-        createdAt: now.subtract(const Duration(hours: 2)),
-      ),
-      ContentItem(
-        id: 'yt-3b1b-transformers',
-        title: 'كيف تفهم شبكات المحولات (Transformers) بصرياً — 3Blue1Brown',
-        url: 'https://www.youtube.com/watch?v=wjZofJX0v4M',
-        thumbnailUrl: 'https://img.youtube.com/vi/wjZofJX0v4M/hqdefault.jpg',
-        sourceName: 'YouTube',
-        type: ContentType.video,
-        keywords: ['Artificial Intelligence', 'Machine Learning'],
-        createdAt: now.subtract(const Duration(hours: 5)),
-      ),
-      ContentItem(
-        id: 'article-deep-learning-notes',
-        title: 'أساسيات التعلم العميق وبناء النماذج المعرفية',
-        url: 'https://example.com/articles/deep-learning-basics',
-        thumbnailUrl: 'https://images.unsplash.com/photo-1518770660439-4636190af475?w=800',
-        sourceName: 'مدونة LAVEXA المعرفية',
-        type: ContentType.article,
-        keywords: ['Artificial Intelligence', 'Productivity & Learning'],
-        contentText: '''## مقدمة
-يمثل التعلم العميق (Deep Learning) نقلة نوعية في قدرة الحواسيب على استخلاص الأنماط المعقدة من البيانات غير المهيكلة مثل النصوص والصور والصوت.
-
-## كيف تتعلم الشبكات العصبية؟
-تعتمد الشبكات العصبية الاصطناعية على طبقات متتالية من العقد (Neurons) التي تقوم بضرب المدخلات في أوزان محددة وتمريرها عبر دوال تفعيل غير خطية.
-
-### خطوات التدريب الأساسية:
-- **التمرير الأمامي (Forward Pass)**: حساب التوقعات انطلاقاً من المدخلات.
-- **حساب الخسارة (Loss Function)**: قياس الفرق بين توقع النموذج والنتيجة الحقيقية.
-- **الانتشار العكسي (Backpropagation)**: تعديل الأوزان لتقليل الخطأ في الدورات القادمة.
-
-## الخلاصة
-فهم هذه المبادئ الأساسية يساعدك على بناء أنظمة ذكية أكثر كفاءة وموثوقية.''',
-        createdAt: now.subtract(const Duration(hours: 9)),
-      ),
-      ContentItem(
-        id: 'short-quantum-explained',
-        title: 'الحوسبة الكمومية في 60 ثانية: ما هو الكيوبت؟',
-        url: 'https://www.youtube.com/shorts/JhHMJCUmq28',
-        thumbnailUrl: 'https://img.youtube.com/vi/JhHMJCUmq28/hqdefault.jpg',
-        sourceName: 'YouTube Shorts',
-        type: ContentType.short,
-        keywords: ['Quantum Computing'],
-        createdAt: now.subtract(const Duration(hours: 12)),
-      ),
-      ContentItem(
-        id: 'paper-neuroplasticity-2024',
-        title: 'Neuroplasticity and Spaced Repetition in Adult Skill Acquisition',
-        url: 'https://doi.org/10.1038/s41593-024-01500-1',
-        thumbnailUrl: 'https://images.unsplash.com/photo-1559757175-5700dde675bc?w=800',
-        sourceName: 'Nature Neuroscience',
-        type: ContentType.research,
-        doi: '10.1038/s41593-024-01500-1',
-        keywords: ['Neuroscience', 'Cognitive Psychology', 'Productivity & Learning'],
-        contentText: '''## Overview
-Spaced repetition leverages the spacing effect to strengthen synaptic connections during memory consolidation.
-
-## Findings
-- **Synaptic Consolidation**: Distributed practice sessions produce stronger long-term potentiation (LTP) than massed cramming.
-- **Sleep-Dependent Replay**: Hippocampal-neocortical dialogue during slow-wave sleep stabilizes newly encoded schemas.
-
-## Practical Implication
-Reviewing core concepts at expanding intervals maximizes retention with minimal total study time.''',
-        createdAt: now.subtract(const Duration(days: 1)),
-      ),
-    ];
   }
 }

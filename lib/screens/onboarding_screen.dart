@@ -11,6 +11,35 @@ class OnboardingScreen extends StatefulWidget {
 
 class _OnboardingScreenState extends State<OnboardingScreen> {
   int _step = 0;
+  final TextEditingController _customController = TextEditingController();
+  final Set<String> _selected = {};
+  bool _submitting = false;
+
+  static const List<(String, String)> _suggestedTopics = [
+    ('Artificial Intelligence', 'الذكاء الاصطناعي'),
+    ('Neuroscience', 'علم الأعصاب'),
+    ('Quantum Physics', 'الفيزياء الكمومية'),
+    ('Philosophy', 'الفلسفة'),
+    ('Software Engineering', 'هندسة البرمجيات'),
+    ('Cognitive Psychology', 'علم النفس المعرفي'),
+    ('Astrophysics', 'الفيزياء الفلكية'),
+    ('History of Science', 'تاريخ العلوم'),
+  ];
+
+  @override
+  void dispose() {
+    _customController.dispose();
+    super.dispose();
+  }
+
+  void _addCustom() {
+    final text = _customController.text.trim();
+    if (text.isEmpty) return;
+    setState(() {
+      _selected.add(text);
+      _customController.clear();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,10 +56,25 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Image.asset(
-                      'assets/images/app_wordmark.png',
-                      height: 72,
-                      fit: BoxFit.contain,
+                    Center(
+                      child: Image.asset(
+                        'assets/images/app_logo.png',
+                        height: 96,
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 34, maxWidth: 180),
+                        child: Image.asset(
+                          'assets/images/app_wordmark.png',
+                          fit: BoxFit.contain,
+                          color: cs.brightness == Brightness.dark
+                              ? const Color(0xFFEDE9FE)
+                              : null,
+                        ),
+                      ),
                     ),
                     const SizedBox(height: 36),
                     Text(
@@ -41,13 +85,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           ),
                     ),
                     const SizedBox(height: 24),
-                    FilledButton.tonal(
+                    FilledButton(
                       onPressed: () async {
                         await appState.setLanguage(true);
                         setState(() => _step = 1);
                       },
                       style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                       child: const Text(
                         'العربية (RTL)',
@@ -61,7 +108,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         setState(() => _step = 1);
                       },
                       style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                       child: const Text(
                         'English (LTR)',
@@ -71,44 +121,115 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   ],
                 )
               : Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Icon(
-                      Icons.auto_stories_rounded,
-                      size: 72,
-                      color: cs.primary,
-                    ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 16),
                     Text(
-                      s.welcomeTitle,
-                      textAlign: TextAlign.center,
+                      s.pickInterestsTitle,
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     Text(
-                      s.welcomeSubtitle,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      s.pickInterestsSubtitle,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                             color: cs.onSurfaceVariant,
                             height: 1.5,
                           ),
                     ),
-                    const SizedBox(height: 36),
-                    FilledButton(
-                      onPressed: () => appState.completeOnboarding(),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                      ),
-                      child: Text(
-                        s.start,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _customController,
+                            onSubmitted: (_) => _addCustom(),
+                            decoration: InputDecoration(
+                              hintText: s.customInterestHint,
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.filledTonal(
+                          onPressed: _addCustom,
+                          icon: const Icon(Icons.add),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            ..._suggestedTopics.map((pair) {
+                              final key = pair.$1;
+                              final label = appState.isArabic ? pair.$2 : pair.$1;
+                              final isSelected = _selected.contains(key);
+                              return FilterChip(
+                                label: Text(label),
+                                selected: isSelected,
+                                onSelected: (val) {
+                                  setState(() {
+                                    if (val) {
+                                      _selected.add(key);
+                                    } else {
+                                      _selected.remove(key);
+                                    }
+                                  });
+                                },
+                              );
+                            }),
+                            ..._selected
+                                .where((t) => !_suggestedTopics.any((p) => p.$1 == t))
+                                .map((custom) => InputChip(
+                                      label: Text(custom),
+                                      selected: true,
+                                      onDeleted: () =>
+                                          setState(() => _selected.remove(custom)),
+                                    )),
+                          ],
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _submitting
+                          ? null
+                          : () async {
+                              if (_selected.isEmpty) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(s.pickAtLeastOne)),
+                                );
+                                return;
+                              }
+                              setState(() => _submitting = true);
+                              await appState.completeOnboardingWithInterests(
+                                _selected.toList(),
+                              );
+                            },
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      child: _submitting
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(
+                              s.start,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                     ),
                   ],
                 ),

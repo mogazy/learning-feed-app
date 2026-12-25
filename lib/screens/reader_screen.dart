@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/ai_models.dart';
 import '../models/content_item.dart';
-import '../services/external_search_service.dart';
+import '../services/live_feed_service.dart';
 import '../state/app_state.dart';
 import '../utils/text_direction_helper.dart';
 
@@ -20,7 +21,7 @@ class ReaderScreen extends StatefulWidget {
 class _ReaderScreenState extends State<ReaderScreen> {
   final ScrollController _scrollController = ScrollController();
   late final TextEditingController _notesController;
-  final ExternalSearchService _externalSearch = ExternalSearchService();
+  final LiveFeedService _liveFeed = LiveFeedService();
 
   double _progress = 0.0;
   bool _aiLoading = false;
@@ -60,14 +61,52 @@ class _ReaderScreenState extends State<ReaderScreen> {
     super.dispose();
   }
 
-  Future<void> _lookupDoi(String doi) async {
+  Future<void> _lookupDoi(ContentItem currentItem) async {
+    final doi = currentItem.doi;
+    if (doi == null || doi.trim().isEmpty) return;
+    final appState = context.read<AppState>();
+    final s = appState.strings;
+
     setState(() => _doiLoading = true);
-    final meta = await _externalSearch.fetchByDoi(doi);
-    if (!mounted) return;
-    setState(() {
-      _doiMeta = meta;
-      _doiLoading = false;
-    });
+    try {
+      final meta = await _liveFeed.fetchByDoi(doi);
+      if (!mounted) return;
+      if (meta == null) {
+        setState(() => _doiLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(s.doiFailed)),
+        );
+        return;
+      }
+
+      final updatedBody = (meta.abstractText != null &&
+              meta.abstractText!.isNotEmpty)
+          ? '## Abstract\n${meta.abstractText}\n\n---\n**Journal:** ${meta.journal}\n\n**Authors:** ${meta.authors}'
+          : currentItem.contentText;
+
+      final updated = currentItem.copyWith(
+        authors: meta.authors,
+        sourceName: meta.journal,
+        publishedDate: meta.publishedDate ?? currentItem.publishedDate,
+        contentText: updatedBody,
+      );
+      await appState.updateItemMetadata(updated);
+
+      if (!mounted) return;
+      setState(() {
+        _doiMeta = meta;
+        _doiLoading = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.doiFetched)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _doiLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.doiFailed)),
+      );
+    }
   }
 
   Future<void> _runAi(AiAction action) async {
@@ -98,6 +137,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  Future<void> _openOriginal(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri != null) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
@@ -117,16 +163,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
           currentItem.sourceName,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
         ),
-        actions: [
-          IconButton(
-            icon: Icon(
-              currentItem.isSaved ? Icons.bookmark : Icons.bookmark_border,
-              color: currentItem.isSaved ? cs.primary : null,
-            ),
-            onPressed: () => appState.toggleSave(currentItem),
-          ),
-        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(3),
           child: LinearProgressIndicator(
@@ -139,12 +179,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
       body: ListView(
         controller: _scrollController,
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         children: [
           if (currentItem.thumbnailUrl != null &&
-              currentItem.thumbnailUrl!.isNotEmpty)
+              currentItem.thumbnailUrl!.isNotEmpty) ...[
             ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               child: Image.network(
                 currentItem.thumbnailUrl!,
                 height: 190,
@@ -153,24 +193,112 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             ),
-          const SizedBox(height: 16),
+            const SizedBox(height: 18),
+          ],
+          // Editorial metadata line
+          Text(
+            [
+              currentItem.type == ContentType.research
+                  ? s.badgeResearch
+                  : s.badgeArticle,
+              if (currentItem.publishedDate != null) currentItem.publishedDate!,
+              '${currentItem.estimatedReadingMinutes} ${s.minRead}',
+            ].join(' · '),
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 10),
           Directionality(
             textDirection: titleDir,
             child: Text(
               currentItem.title,
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800,
-                    height: 1.3,
+                    height: 1.35,
                   ),
             ),
           ),
+          if (currentItem.authors != null && currentItem.authors!.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              currentItem.authors!,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+            ),
+          ],
+          const SizedBox(height: 16),
+
+          // Clean 4-button horizontal action bar directly beneath the title
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: cs.outline),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _ActionBarButton(
+                  icon: currentItem.isSaved
+                      ? Icons.bookmark
+                      : Icons.bookmark_border_outlined,
+                  label: s.save,
+                  active: currentItem.isSaved,
+                  onTap: () => appState.toggleSave(currentItem),
+                ),
+                _ActionBarButton(
+                  icon: currentItem.isDownloaded
+                      ? Icons.download_done_rounded
+                      : Icons.download_outlined,
+                  label: s.download,
+                  active: currentItem.isDownloaded,
+                  onTap: () async {
+                    await appState.toggleDownload(currentItem);
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          currentItem.isDownloaded
+                              ? (appState.isArabic
+                                  ? 'تمت الإزالة من التنزيلات'
+                                  : 'Removed from downloads')
+                              : (appState.isArabic
+                                  ? 'تم التنزيل للقراءة دون اتصال'
+                                  : 'Downloaded for offline reading'),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                _ActionBarButton(
+                  icon: currentItem.isLiked
+                      ? Icons.favorite
+                      : Icons.favorite_border_outlined,
+                  label: s.like,
+                  active: currentItem.isLiked,
+                  onTap: () => appState.toggleLike(currentItem),
+                ),
+                _ActionBarButton(
+                  icon: Icons.auto_awesome_outlined,
+                  label: s.summarize,
+                  active: _aiOutput != null,
+                  onTap: _aiLoading ? null : () => _runAi(AiAction.summarize),
+                ),
+              ],
+            ),
+          ),
+
+          // DOI Card with working CrossRef metadata lookup
           if (currentItem.doi != null && currentItem.doi!.isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: cs.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
+                color: cs.surfaceContainerHighest.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: cs.outline),
               ),
               child: Column(
@@ -178,44 +306,52 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.science_outlined, size: 18, color: cs.primary),
+                      Icon(Icons.science_outlined, size: 17, color: cs.primary),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           'DOI: ${currentItem.doi}',
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                          style:
+                              Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
                         ),
                       ),
-                      TextButton.icon(
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        tooltip: s.copyDoi,
+                        icon: const Icon(Icons.copy_outlined, size: 18),
                         onPressed: () {
-                          Clipboard.setData(ClipboardData(text: currentItem.doi!));
+                          Clipboard.setData(
+                            ClipboardData(text: currentItem.doi!),
+                          );
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text(s.doiCopied)),
                           );
                         },
-                        icon: const Icon(Icons.copy, size: 16),
-                        label: Text(s.copyDoi),
                       ),
                     ],
                   ),
-                  if (_doiMeta == null && !_doiLoading)
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
-                        onPressed: () => _lookupDoi(currentItem.doi!),
-                        icon: const Icon(Icons.manage_search, size: 18),
-                        label: Text(s.lookupDoi),
-                      ),
-                    ),
+                  const SizedBox(height: 6),
                   if (_doiLoading)
                     const Padding(
-                      padding: EdgeInsets.only(top: 8),
+                      padding: EdgeInsets.symmetric(vertical: 6),
                       child: LinearProgressIndicator(minHeight: 2),
+                    )
+                  else
+                    OutlinedButton.icon(
+                      onPressed: () => _lookupDoi(currentItem),
+                      icon: const Icon(Icons.manage_search_outlined, size: 18),
+                      label: Text(s.lookupDoi),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
                     ),
                   if (_doiMeta != null) ...[
-                    const Divider(height: 16),
+                    const Divider(height: 18),
                     Text(
                       '${_doiMeta!.journal}${_doiMeta!.year != null ? ' (${_doiMeta!.year})' : ''}',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -235,47 +371,27 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed:
-                      _aiLoading ? null : () => _runAi(AiAction.summarize),
-                  icon: const Icon(Icons.summarize_outlined, size: 18),
-                  label: Text(s.summarize),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed:
-                      _aiLoading ? null : () => _runAi(AiAction.explainSimply),
-                  icon: const Icon(Icons.lightbulb_outline, size: 18),
-                  label: Text(s.explainSimply),
-                ),
-              ),
-            ],
-          ),
+
           if (_aiLoading) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             const Center(child: CircularProgressIndicator()),
           ],
           if (_aiError != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             Container(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: cs.error.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: cs.error.withValues(alpha: 0.4)),
+                color: cs.error.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: cs.error.withValues(alpha: 0.35)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     _aiErrorMessage(_aiError!, s),
-                    style: TextStyle(color: cs.error, fontWeight: FontWeight.w600),
+                    style:
+                        TextStyle(color: cs.error, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 6),
                   TextButton(
@@ -290,12 +406,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           ],
           if (_aiOutput != null) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 18),
             Container(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: cs.primary.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(14),
+                color: cs.primary.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: cs.primary.withValues(alpha: 0.25)),
               ),
               child: Directionality(
@@ -303,29 +419,54 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 child: MarkdownBody(
                   data: _aiOutput!,
                   selectable: true,
+                  styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
+                      .copyWith(
+                    p: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(height: 1.6),
+                  ),
                 ),
               ),
             ),
           ],
-          const Divider(height: 32),
+
+          const SizedBox(height: 22),
+          const Divider(),
+          const SizedBox(height: 20),
+
           Directionality(
             textDirection: bodyDir,
             child: MarkdownBody(
               data: bodyText,
               selectable: true,
+              styleSheet:
+                  MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+                p: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      height: 1.62,
+                    ),
+                h2: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      height: 1.4,
+                    ),
+              ),
             ),
           ),
-          const Divider(height: 32),
+
+          const SizedBox(height: 28),
+          const Divider(),
+          const SizedBox(height: 20),
+
           // Personal Notes stored locally in SQLite
           Card(
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.edit_note, color: cs.primary),
+                      Icon(Icons.edit_note_outlined, color: cs.primary),
                       const SizedBox(width: 8),
                       Text(
                         s.personalNotes,
@@ -335,19 +476,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _notesController,
                     maxLines: 4,
                     decoration: InputDecoration(
                       hintText: s.notesHint,
-                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 10),
                   Align(
                     alignment: AlignmentDirectional.centerEnd,
-                    child: FilledButton.tonal(
+                    child: OutlinedButton(
                       onPressed: () async {
                         await appState.saveNotes(
                           currentItem,
@@ -362,6 +502,19 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 20),
+          OutlinedButton.icon(
+            onPressed: () => _openOriginal(currentItem.url),
+            icon: const Icon(Icons.open_in_new_outlined, size: 18),
+            label: Text(s.visitOriginal),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
               ),
             ),
           ),
@@ -382,5 +535,47 @@ class _ReaderScreenState extends State<ReaderScreen> {
       default:
         return err.message;
     }
+  }
+}
+
+class _ActionBarButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback? onTap;
+
+  const _ActionBarButton({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final color = active ? cs.primary : cs.onSurfaceVariant;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: color,
+                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

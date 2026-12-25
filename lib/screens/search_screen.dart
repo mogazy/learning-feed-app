@@ -1,8 +1,9 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/content_item.dart';
 import '../services/database_service.dart';
-import '../services/external_search_service.dart';
+import '../services/live_feed_service.dart';
 import '../state/app_state.dart';
 import '../widgets/feed_card.dart';
 import 'reader_screen.dart';
@@ -17,51 +18,80 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
-  final ExternalSearchService _external = ExternalSearchService();
+  final LiveFeedService _liveFeed = LiveFeedService();
 
-  int _filterIndex = 0; // 0: All, 1: Clips, 2: Research, 3: Articles
+  int _filterIndex = 0; // 0: All, 1: Research, 2: Articles
   List<ContentItem> _localResults = [];
-  List<ContentItem> _externalResults = [];
-  bool _loadingExternal = false;
+  List<ContentItem> _liveResults = [];
+  bool _loadingLive = false;
+  String? _errorMsg;
+  Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
-    _runSearch('');
+    _runLocalSearch('');
   }
 
   ContentType? get _selectedType {
     switch (_filterIndex) {
       case 1:
-        return ContentType.video;
-      case 2:
         return ContentType.research;
-      case 3:
+      case 2:
         return ContentType.article;
       default:
         return null;
     }
   }
 
-  Future<void> _runSearch(String query) async {
+  Future<void> _runLocalSearch(String query) async {
     final local = await DatabaseService.instance.searchLocalItems(
       query,
       filterType: _selectedType,
     );
     if (!mounted) return;
     setState(() => _localResults = local);
+  }
 
-    if (query.trim().length >= 3 &&
-        (_filterIndex == 0 || _filterIndex == 2)) {
-      setState(() => _loadingExternal = true);
-      final ext = await _external.searchCrossRef(query);
+  void _onQueryChanged(String query) {
+    _debounce?.cancel();
+    _runLocalSearch(query);
+    if (query.trim().length < 2) {
+      setState(() {
+        _liveResults = [];
+        _loadingLive = false;
+        _errorMsg = null;
+      });
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 450), () {
+      _runLiveSearch(query);
+    });
+  }
+
+  Future<void> _runLiveSearch(String query) async {
+    final appState = context.read<AppState>();
+    setState(() {
+      _loadingLive = true;
+      _errorMsg = null;
+    });
+    try {
+      final live = await _liveFeed.searchLive(
+        query: query,
+        isArabic: appState.isArabic,
+        filterType: _selectedType,
+      );
       if (!mounted) return;
       setState(() {
-        _externalResults = ext;
-        _loadingExternal = false;
+        _liveResults = live;
+        _loadingLive = false;
       });
-    } else {
-      setState(() => _externalResults = []);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingLive = false;
+        _errorMsg = e.toString();
+      });
     }
   }
 
@@ -77,6 +107,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -84,7 +115,8 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>().strings;
-    final filters = [s.all, s.clips, s.research, s.articles];
+    final cs = Theme.of(context).colorScheme;
+    final filters = [s.all, s.research, s.articles];
 
     return Scaffold(
       appBar: AppBar(
@@ -94,8 +126,12 @@ class _SearchScreenState extends State<SearchScreen> {
           decoration: InputDecoration(
             hintText: s.searchHint,
             border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            filled: false,
           ),
-          onChanged: _runSearch,
+          onChanged: _onQueryChanged,
+          onSubmitted: _runLiveSearch,
         ),
         actions: [
           if (_controller.text.isNotEmpty)
@@ -103,7 +139,7 @@ class _SearchScreenState extends State<SearchScreen> {
               icon: const Icon(Icons.clear),
               onPressed: () {
                 _controller.clear();
-                _runSearch('');
+                _onQueryChanged('');
               },
             ),
         ],
@@ -112,7 +148,7 @@ class _SearchScreenState extends State<SearchScreen> {
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
               children: List.generate(filters.length, (i) {
                 return Padding(
@@ -122,7 +158,10 @@ class _SearchScreenState extends State<SearchScreen> {
                     selected: _filterIndex == i,
                     onSelected: (_) {
                       setState(() => _filterIndex = i);
-                      _runSearch(_controller.text);
+                      _runLocalSearch(_controller.text);
+                      if (_controller.text.trim().length >= 2) {
+                        _runLiveSearch(_controller.text);
+                      }
                     },
                   ),
                 );
@@ -137,7 +176,9 @@ class _SearchScreenState extends State<SearchScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                     child: Text(
                       s.localResults,
-                      style: Theme.of(context).textTheme.labelLarge,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
                     ),
                   ),
                   ..._localResults.map(
@@ -147,26 +188,49 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 ],
-                if (_loadingExternal)
+                if (_loadingLive)
                   const Padding(
                     padding: EdgeInsets.all(24),
                     child: Center(child: CircularProgressIndicator()),
                   ),
-                if (_externalResults.isNotEmpty) ...[
+                if (_errorMsg != null)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      _errorMsg!,
+                      style: TextStyle(color: cs.error),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                if (_liveResults.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
                     child: Text(
-                      s.externalResults,
-                      style: Theme.of(context).textTheme.labelLarge,
+                      s.liveResults,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
                     ),
                   ),
-                  ..._externalResults.map(
+                  ..._liveResults.map(
                     (item) => FeedCard(
                       item: item,
                       onTap: () => _openItem(item),
                     ),
                   ),
                 ],
+                if (!_loadingLive &&
+                    _localResults.isEmpty &&
+                    _liveResults.isEmpty &&
+                    _controller.text.trim().isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Text(
+                      s.noResults,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: cs.onSurfaceVariant),
+                    ),
+                  ),
               ],
             ),
           ),

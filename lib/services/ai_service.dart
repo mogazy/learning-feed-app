@@ -36,8 +36,16 @@ class AiService {
                 );
                 final name = (m['name'] as String? ?? '').toLowerCase();
                 return methods.contains('generateContent') &&
+                    name.contains('gemini') &&
                     !name.contains('embedding') &&
                     !name.contains('imagen') &&
+                    !name.contains('veo') &&
+                    !name.contains('-tts') &&
+                    !name.contains('-image') &&
+                    !name.contains('audio') &&
+                    !name.contains('lyria') &&
+                    !name.contains('robotics') &&
+                    !name.contains('computer-use') &&
                     !name.contains('aqa');
               })
               .map((m) => (m['name'] as String).replaceFirst('models/', ''))
@@ -70,7 +78,9 @@ class AiService {
                     !lower.contains('realtime') &&
                     !lower.contains('tts') &&
                     !lower.contains('transcribe') &&
-                    !lower.contains('image');
+                    !lower.contains('image') &&
+                    !lower.contains('dall-e') &&
+                    !lower.contains('whisper');
               })
               .toList()
             ..sort();

@@ -6,6 +6,7 @@ import '../models/content_item.dart';
 import '../models/keyword_item.dart';
 import '../services/ai_service.dart';
 import '../services/database_service.dart';
+import '../services/live_feed_service.dart';
 import '../services/secure_storage_service.dart';
 import '../theme/app_theme.dart';
 
@@ -13,6 +14,7 @@ class AppState extends ChangeNotifier {
   final DatabaseService _db = DatabaseService.instance;
   final SecureStorageService _secure = SecureStorageService();
   final AiService _ai = AiService();
+  final LiveFeedService _liveFeed = LiveFeedService();
 
   bool _initialized = false;
   bool get initialized => _initialized;
@@ -30,6 +32,9 @@ class AppState extends ChangeNotifier {
   AppFontPair _fontPair = AppFontPair.tajawalInter;
   AppFontPair get fontPair => _fontPair;
 
+  double _textScale = 1.0;
+  double get textScale => _textScale;
+
   int _historyAutoClearDays = 30;
   int get historyAutoClearDays => _historyAutoClearDays;
 
@@ -45,9 +50,27 @@ class AppState extends ChangeNotifier {
   List<KeywordItem> _keywords = [];
   List<KeywordItem> get keywords => _keywords;
 
+  bool _feedLoading = false;
+  bool get feedLoading => _feedLoading;
+
+  bool _loadingMore = false;
+  bool get loadingMore => _loadingMore;
+
+  int _currentPage = 1;
+
   int get savedCount => _items.where((e) => e.isSaved).length;
+  int get downloadedCount => _items.where((e) => e.isDownloaded).length;
   int get likedCount => _items.where((e) => e.isLiked).length;
   int get viewedCount => _items.where((e) => e.isViewed).length;
+
+  List<ContentItem> get savedItems =>
+      _items.where((e) => e.isSaved).toList();
+  List<ContentItem> get downloadedItems =>
+      _items.where((e) => e.isDownloaded).toList();
+  List<ContentItem> get likedItems =>
+      _items.where((e) => e.isLiked).toList();
+  List<ContentItem> get viewedItems =>
+      _items.where((e) => e.isViewed).toList();
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
@@ -57,22 +80,78 @@ class AppState extends ChangeNotifier {
     _themeMode = AppThemeMode.values[themeIdx.clamp(0, 2)];
     final fontIdx = prefs.getInt('font_pair') ?? 0;
     _fontPair = AppFontPair.values[fontIdx.clamp(0, 1)];
+    _textScale = (prefs.getDouble('text_scale') ?? 1.0).clamp(0.85, 1.40);
     _historyAutoClearDays = prefs.getInt('history_auto_clear_days') ?? 30;
     final providerIdx = prefs.getInt('active_ai_provider') ?? 0;
     _activeProvider = AiProvider.values[providerIdx.clamp(0, 2)];
 
-    await _db.seedInitialDataIfEmpty();
     await _db.clearOldHistory(_historyAutoClearDays);
     await refreshData();
 
     _initialized = true;
     notifyListeners();
+
+    if (_onboardingComplete) {
+      await _autoRefreshIfStale(prefs);
+    }
+  }
+
+  Future<void> _autoRefreshIfStale(SharedPreferences prefs) async {
+    final today = DateTime.now().toIso8601String().split('T').first;
+    final lastDate = prefs.getString('last_feed_refresh_date');
+    if (lastDate != today || _items.isEmpty) {
+      await fetchLiveFeed(refresh: true);
+    }
   }
 
   Future<void> refreshData() async {
     _items = await _db.getAllItems();
     _keywords = await _db.getAllKeywords();
     notifyListeners();
+  }
+
+  Future<void> fetchLiveFeed({
+    bool refresh = false,
+    bool loadMore = false,
+  }) async {
+    if (_feedLoading || _loadingMore) return;
+
+    if (loadMore) {
+      _loadingMore = true;
+      _currentPage += 1;
+    } else {
+      _feedLoading = true;
+      _currentPage = 1;
+    }
+    notifyListeners();
+
+    try {
+      final activeKeywords = _keywords
+          .where((k) => !k.muted)
+          .map((k) => k.term)
+          .toList();
+
+      final fetched = await _liveFeed.fetchLiveFeed(
+        queries: activeKeywords,
+        isArabic: _isArabic,
+        page: _currentPage,
+      );
+
+      if (refresh) {
+        await _db.clearNonPinnedFeedCache();
+      }
+      await _db.cacheLiveItems(fetched);
+
+      final prefs = await SharedPreferences.getInstance();
+      final today = DateTime.now().toIso8601String().split('T').first;
+      await prefs.setString('last_feed_refresh_date', today);
+
+      await refreshData();
+    } finally {
+      _feedLoading = false;
+      _loadingMore = false;
+      notifyListeners();
+    }
   }
 
   List<ContentItem> get recommendedFeed {
@@ -97,7 +176,8 @@ class AppState extends ChangeNotifier {
       for (final k in b.keywords) {
         scoreB += weightMap[k.toLowerCase()] ?? 1.0;
       }
-      return scoreB.compareTo(scoreA);
+      if (scoreB != scoreA) return scoreB.compareTo(scoreA);
+      return b.createdAt.compareTo(a.createdAt);
     });
     return visible;
   }
@@ -114,11 +194,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> completeOnboarding() async {
+  Future<void> completeOnboardingWithInterests(List<String> interests) async {
+    for (final term in interests) {
+      final clean = term.trim();
+      if (clean.isNotEmpty) {
+        await _db.upsertKeyword(KeywordItem(term: clean, termAr: clean));
+      }
+    }
     _onboardingComplete = true;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('onboarding_complete', true);
-    notifyListeners();
+    await refreshData();
+    await fetchLiveFeed(refresh: true);
   }
 
   Future<void> cycleTheme() async {
@@ -137,6 +224,13 @@ class AppState extends ChangeNotifier {
     _fontPair = pair;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('font_pair', pair.index);
+    notifyListeners();
+  }
+
+  Future<void> setTextScale(double scale) async {
+    _textScale = scale.clamp(0.85, 1.40);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setDouble('text_scale', _textScale);
     notifyListeners();
   }
 
@@ -161,6 +255,12 @@ class AppState extends ChangeNotifier {
     await refreshData();
   }
 
+  Future<void> toggleDownload(ContentItem item) async {
+    final updated = item.copyWith(isDownloaded: !item.isDownloaded);
+    await _db.upsertItem(updated);
+    await refreshData();
+  }
+
   Future<void> toggleLike(ContentItem item) async {
     final nextLiked = !item.isLiked;
     final updated = item.copyWith(isLiked: nextLiked);
@@ -181,14 +281,15 @@ class AppState extends ChangeNotifier {
     await refreshData();
   }
 
-  Future<void> addCustomItem(ContentItem item) async {
-    await _db.upsertItem(item);
+  Future<void> updateItemMetadata(ContentItem updated) async {
+    await _db.upsertItem(updated);
     await refreshData();
   }
 
   Future<void> toggleMuteKeyword(KeywordItem kw) async {
     await _db.upsertKeyword(kw.copyWith(muted: !kw.muted));
     await refreshData();
+    await fetchLiveFeed(refresh: true);
   }
 
   Future<void> addKeyword(String term, String termAr) async {
@@ -200,11 +301,13 @@ class AppState extends ChangeNotifier {
       ),
     );
     await refreshData();
+    await fetchLiveFeed(refresh: true);
   }
 
   Future<void> deleteKeyword(int id) async {
     await _db.deleteKeyword(id);
     await refreshData();
+    await fetchLiveFeed(refresh: true);
   }
 
   Future<String?> getApiKey(AiProvider provider) => _secure.getApiKey(provider);

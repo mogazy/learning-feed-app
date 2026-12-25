@@ -31,10 +31,14 @@ class LavexaApp extends StatelessWidget {
         isArabic: appState.isArabic,
       ),
       builder: (context, child) {
-        return Directionality(
-          textDirection:
-              appState.isArabic ? TextDirection.rtl : TextDirection.ltr,
-          child: child ?? const SizedBox.shrink(),
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: TextScaler.linear(appState.textScale)),
+          child: Directionality(
+            textDirection:
+                appState.isArabic ? TextDirection.rtl : TextDirection.ltr,
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       home: !appState.initialized
