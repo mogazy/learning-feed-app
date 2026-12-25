@@ -797,7 +797,6 @@ class LiveFeedService {
     for (final line in lines) {
       final t = line.trim();
       if (t.isEmpty) {
-        out.writeln();
         continue;
       }
       if (t.startsWith('=== ') && t.endsWith(' ===')) {
@@ -817,12 +816,20 @@ class LiveFeedService {
         }
         out.writeln('\n## $h\n');
       } else {
-        // Subtly highlight years/dates in parentheses and bullet-like lines
+        // Subtly highlight years/dates in parentheses
         var formatted = t.replaceAllMapped(
           RegExp(r'\((\d{4}(?:[–-]\d{4})?)\)'),
           (m) => '(**${m.group(1)}**)',
         );
-        out.writeln('$formatted\n');
+        // Normalize bullet-like lines into Markdown list items
+        if (formatted.startsWith('• ') || formatted.startsWith('* ')) {
+          formatted = '- ${formatted.substring(2).trim()}';
+          out.writeln(formatted);
+        } else if (formatted.startsWith('- ')) {
+          out.writeln(formatted);
+        } else {
+          out.writeln('$formatted\n');
+        }
       }
     }
     return out.toString().trim();

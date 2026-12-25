@@ -52,6 +52,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     super.dispose();
   }
 
+  String? _extractDuration(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    final match = RegExp(r'\*\*Duration:\*\*\s*([^\n]+)').firstMatch(raw);
+    return match?.group(1)?.trim();
+  }
+
   String _cleanDescription(String? raw, String title) {
     if (raw == null || raw.trim().isEmpty) return '';
     final lines = raw
@@ -61,7 +67,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
             l.isNotEmpty &&
             !l.startsWith('#') &&
             l != title.trim() &&
-            !l.startsWith('**Channel:**'))
+            !l.startsWith('**Channel:**') &&
+            !l.startsWith('**Duration:**'))
         .map((l) => l.replaceAll('**', ''))
         .toList();
     return lines.join('\n').trim();
@@ -76,6 +83,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       (e) => e.id == widget.item.id,
       orElse: () => widget.item,
     );
+    final duration = _extractDuration(currentItem.contentText);
     final description =
         _cleanDescription(currentItem.contentText, currentItem.title);
 
@@ -151,6 +159,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                           if (currentItem.publishedDate != null &&
                               currentItem.publishedDate!.isNotEmpty)
                             currentItem.publishedDate!,
+                          if (duration != null &&
+                              duration.isNotEmpty &&
+                              duration != currentItem.publishedDate)
+                            duration,
                         ].join(' · '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

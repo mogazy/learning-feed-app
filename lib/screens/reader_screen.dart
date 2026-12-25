@@ -148,7 +148,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           targetLang: targetLang,
         ),
         _liveFeed.translateTextNonAi(
-          '${currentItem.id}-body',
+          '${currentItem.id}-body-${originalBody.length}',
           originalBody,
           targetLang: targetLang,
         ),
@@ -439,6 +439,30 @@ class _ReaderScreenState extends State<ReaderScreen> {
       } else {
         widgets.add(const SizedBox(height: 12));
       }
+    }
+
+    while (imgCursor < _inlineImages.length) {
+      final imgUrl = _inlineImages[imgCursor];
+      final galleryIdx = inlineStartIndex + imgCursor;
+      imgCursor++;
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: GestureDetector(
+            onTap: () => _openImageViewer(currentItem, gallery, galleryIdx),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: Image.network(
+                imgUrl,
+                height: 195,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
     return widgets;
