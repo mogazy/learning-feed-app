@@ -56,6 +56,9 @@ class AppState extends ChangeNotifier {
   bool _loadingMore = false;
   bool get loadingMore => _loadingMore;
 
+  bool _isOffline = false;
+  bool get isOffline => _isOffline;
+
   int _currentPage = 1;
 
   int get savedCount => _items.where((e) => e.isSaved).length;
@@ -91,8 +94,24 @@ class AppState extends ChangeNotifier {
     _initialized = true;
     notifyListeners();
 
+    await checkConnectivity();
     if (_onboardingComplete) {
       await _autoRefreshIfStale(prefs);
+    }
+  }
+
+  Future<void> checkConnectivity() async {
+    final online = await LiveFeedService.hasInternetConnection();
+    if (_isOffline == online) {
+      _isOffline = !online;
+      notifyListeners();
+    }
+  }
+
+  void reportOffline(bool offline) {
+    if (_isOffline != offline) {
+      _isOffline = offline;
+      notifyListeners();
     }
   }
 
@@ -137,16 +156,24 @@ class AppState extends ChangeNotifier {
         page: _currentPage,
       );
 
-      if (refresh) {
-        await _db.clearNonPinnedFeedCache();
+      if (fetched.isNotEmpty) {
+        _isOffline = false;
+        if (refresh) {
+          await _db.clearNonPinnedFeedCache();
+        }
+        await _db.cacheLiveItems(fetched);
+
+        final prefs = await SharedPreferences.getInstance();
+        final today = DateTime.now().toIso8601String().split('T').first;
+        await prefs.setString('last_feed_refresh_date', today);
+
+        await refreshData();
+      } else if (_liveFeed.lastFetchHadNetworkError) {
+        _isOffline = true;
+      } else {
+        final online = await LiveFeedService.hasInternetConnection();
+        _isOffline = !online;
       }
-      await _db.cacheLiveItems(fetched);
-
-      final prefs = await SharedPreferences.getInstance();
-      final today = DateTime.now().toIso8601String().split('T').first;
-      await prefs.setString('last_feed_refresh_date', today);
-
-      await refreshData();
     } finally {
       _feedLoading = false;
       _loadingMore = false;
@@ -365,6 +392,20 @@ class AppState extends ChangeNotifier {
     );
     await refreshData();
     return result;
+  }
+
+  Future<String> askAiAboutItem(ContentItem item, String question) async {
+    final key = await _secure.getApiKey(_activeProvider);
+    final model = await _secure.getSelectedModel(_activeProvider);
+    return _ai.askAboutArticle(
+      provider: _activeProvider,
+      apiKey: key,
+      model: model,
+      articleTitle: item.title,
+      articleContent: item.contentText ?? item.title,
+      question: question,
+      isArabic: _isArabic,
+    );
   }
 
   Future<void> clearAllData() async {

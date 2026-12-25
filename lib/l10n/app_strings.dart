@@ -29,11 +29,22 @@ class AppStrings {
   String get all => isArabic ? 'الكل' : 'All';
   String get research => isArabic ? 'أبحاث' : 'Research';
   String get articles => isArabic ? 'مقالات' : 'Articles';
+  String get books => isArabic ? 'كتب و PDF' : 'Books & PDFs';
+  String get videos => isArabic ? 'فيديو' : 'Videos';
   String get badgeResearch => isArabic ? 'بحث علمي' : 'Research Paper';
   String get badgeArticle => isArabic ? 'مقال' : 'Article';
-  String get badgeClips => isArabic ? 'مقطع' : 'Video';
+  String get badgeBook => isArabic ? 'PDF / كتاب' : 'PDF / Book';
+  String get badgeClips => isArabic ? 'فيديو' : 'Video';
   String get viewed => isArabic ? 'مُشاهد' : 'Viewed';
   String get minRead => isArabic ? 'د قراءة' : 'min read';
+
+  // Offline & Categories
+  String get noInternet =>
+      isArabic ? 'لا يوجد اتصال بالإنترنت' : 'No internet connection';
+  String get retry => isArabic ? 'إعادة المحاولة' : 'Retry';
+  String get contentTypesSection =>
+      isArabic ? 'حسب نوع المحتوى' : 'Content Types';
+  String get topicsSection => isArabic ? 'مواضيع عامة' : 'General Topics';
 
   // Feed & Actions
   String get loadMore => isArabic ? 'تحميل المزيد' : 'Load more';
@@ -62,6 +73,11 @@ class AppStrings {
   String get doiFetched => isArabic ? 'تم تحديث بيانات البحث بنجاح' : 'DOI metadata updated';
   String get doiFailed => isArabic ? 'تعذر جلب بيانات DOI، تحقق من الاتصال' : 'Failed to fetch DOI metadata';
   String get visitOriginal => isArabic ? 'زيارة الصفحة الأصلية' : 'Visit Original Page';
+  String get openPdf => isArabic ? 'فتح PDF' : 'Open PDF';
+  String get askAiTitle => isArabic ? 'اسأل الذكاء الاصطناعي' : 'Ask AI';
+  String get askAiHint => isArabic
+      ? 'اسأل الذكاء الاصطناعي عن هذا المقال...'
+      : 'Ask AI about this article...';
   String get personalNotes => isArabic ? 'ملاحظاتي الشخصية' : 'Personal Notes';
   String get notesHint => isArabic
       ? 'اكتب ملاحظاتك هنا (تُحفظ محلياً)...'

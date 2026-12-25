@@ -21,13 +21,14 @@ class DatabaseService {
 
     return openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE content_items (
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
             url TEXT NOT NULL,
+            pdf_url TEXT,
             thumbnail_url TEXT,
             source_name TEXT NOT NULL,
             type TEXT NOT NULL,
@@ -69,6 +70,9 @@ class DatabaseService {
           await db.execute(
             'ALTER TABLE content_items ADD COLUMN is_downloaded INTEGER NOT NULL DEFAULT 0',
           );
+        }
+        if (oldVersion < 4) {
+          await db.execute('ALTER TABLE content_items ADD COLUMN pdf_url TEXT');
         }
       },
     );

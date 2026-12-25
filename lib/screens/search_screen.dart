@@ -20,7 +20,7 @@ class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
   final LiveFeedService _liveFeed = LiveFeedService();
 
-  int _filterIndex = 0; // 0: All, 1: Research, 2: Articles
+  int _filterIndex = 0; // 0: All, 1: Research, 2: Articles, 3: Books, 4: Videos
   List<ContentItem> _localResults = [];
   List<ContentItem> _liveResults = [];
   bool _loadingLive = false;
@@ -39,6 +39,10 @@ class _SearchScreenState extends State<SearchScreen> {
         return ContentType.research;
       case 2:
         return ContentType.article;
+      case 3:
+        return ContentType.book;
+      case 4:
+        return ContentType.video;
       default:
         return null;
     }
@@ -82,12 +86,18 @@ class _SearchScreenState extends State<SearchScreen> {
         filterType: _selectedType,
       );
       if (!mounted) return;
+      if (live.isNotEmpty) {
+        appState.reportOffline(false);
+      } else if (_liveFeed.lastFetchHadNetworkError) {
+        appState.reportOffline(true);
+      }
       setState(() {
         _liveResults = live;
         _loadingLive = false;
       });
     } catch (e) {
       if (!mounted) return;
+      appState.reportOffline(true);
       setState(() {
         _loadingLive = false;
         _errorMsg = e.toString();
@@ -116,7 +126,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>().strings;
     final cs = Theme.of(context).colorScheme;
-    final filters = [s.all, s.research, s.articles];
+    final filters = [s.all, s.research, s.articles, s.books, s.videos];
 
     return Scaffold(
       appBar: AppBar(

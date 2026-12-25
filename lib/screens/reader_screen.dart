@@ -18,9 +18,21 @@ class ReaderScreen extends StatefulWidget {
   State<ReaderScreen> createState() => _ReaderScreenState();
 }
 
+class _ChatMessage {
+  final String question;
+  final String? answer;
+  final String? error;
+
+  const _ChatMessage({
+    required this.question,
+    this.answer,
+    this.error,
+  });
+}
+
 class _ReaderScreenState extends State<ReaderScreen> {
   final ScrollController _scrollController = ScrollController();
-  late final TextEditingController _notesController;
+  final TextEditingController _chatController = TextEditingController();
   final LiveFeedService _liveFeed = LiveFeedService();
 
   double _progress = 0.0;
@@ -28,13 +40,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
   String? _aiOutput;
   AiError? _aiError;
 
+  bool _chatLoading = false;
+  final List<_ChatMessage> _chatMessages = [];
+
   bool _doiLoading = false;
   DoiMetadata? _doiMeta;
 
   @override
   void initState() {
     super.initState();
-    _notesController = TextEditingController(text: widget.item.notes ?? '');
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<AppState>().markViewed(widget.item);
@@ -57,7 +71,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   void dispose() {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
-    _notesController.dispose();
+    _chatController.dispose();
     super.dispose();
   }
 
@@ -144,6 +158,61 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  Future<void> _sendChatQuestion(ContentItem currentItem) async {
+    final question = _chatController.text.trim();
+    if (question.isEmpty || _chatLoading) return;
+
+    final appState = context.read<AppState>();
+    final s = appState.strings;
+    _chatController.clear();
+    FocusScope.of(context).unfocus();
+
+    setState(() {
+      _chatLoading = true;
+      _chatMessages.add(_ChatMessage(question: question));
+    });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+
+    try {
+      final answer = await appState.askAiAboutItem(currentItem, question);
+      if (!mounted) return;
+      setState(() {
+        _chatMessages[_chatMessages.length - 1] = _ChatMessage(
+          question: question,
+          answer: answer,
+        );
+        _chatLoading = false;
+      });
+    } on AiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _chatMessages[_chatMessages.length - 1] = _ChatMessage(
+          question: question,
+          error: _aiErrorMessage(e, s),
+        );
+        _chatLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _chatMessages[_chatMessages.length - 1] = _ChatMessage(
+          question: question,
+          error: e.toString(),
+        );
+        _chatLoading = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
@@ -200,7 +269,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
             [
               currentItem.type == ContentType.research
                   ? s.badgeResearch
-                  : s.badgeArticle,
+                  : currentItem.type == ContentType.book
+                      ? s.badgeBook
+                      : s.badgeArticle,
               if (currentItem.publishedDate != null) currentItem.publishedDate!,
               '${currentItem.estimatedReadingMinutes} ${s.minRead}',
             ].join(' · '),
@@ -453,73 +524,210 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           ),
 
-          const SizedBox(height: 28),
-          const Divider(),
-          const SizedBox(height: 20),
-
-          // Personal Notes stored locally in SQLite
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.edit_note_outlined, color: cs.primary),
-                      const SizedBox(width: 8),
-                      Text(
-                        s.personalNotes,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+          const SizedBox(height: 24),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _openOriginal(currentItem.url),
+                  icon: const Icon(Icons.open_in_new_outlined, size: 18),
+                  label: Text(s.visitOriginal),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                ),
+              ),
+              if (currentItem.pdfUrl != null &&
+                  currentItem.pdfUrl!.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => _openOriginal(currentItem.pdfUrl!),
+                    icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                    label: Text(s.openPdf),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
                       ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+
+          if (_chatMessages.isNotEmpty) ...[
+            const SizedBox(height: 24),
+            const Divider(),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Icon(Icons.forum_outlined, size: 18, color: cs.primary),
+                const SizedBox(width: 8),
+                Text(
+                  s.askAiTitle,
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ..._chatMessages.map((msg) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.surfaceContainerHighest
+                              .withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Directionality(
+                          textDirection: detectTextDirection(msg.question),
+                          child: Text(
+                            msg.question,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (msg.answer != null)
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: cs.primary.withValues(alpha: 0.22),
+                            ),
+                          ),
+                          child: Directionality(
+                            textDirection: detectTextDirection(msg.answer!),
+                            child: MarkdownBody(
+                              data: msg.answer!,
+                              selectable: true,
+                              styleSheet: MarkdownStyleSheet.fromTheme(
+                                      Theme.of(context))
+                                  .copyWith(
+                                p: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(height: 1.55),
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (msg.error != null)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: cs.error.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: cs.error.withValues(alpha: 0.3),
+                            ),
+                          ),
+                          child: Text(
+                            msg.error!,
+                            style: TextStyle(color: cs.error, fontSize: 13),
+                          ),
+                        )
+                      else
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 10),
+                          child: Center(
+                            child: SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _notesController,
-                    maxLines: 4,
-                    decoration: InputDecoration(
-                      hintText: s.notesHint,
+                )),
+          ],
+          const SizedBox(height: 24),
+        ],
+      ),
+      bottomNavigationBar: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+        ),
+        child: Container(
+          decoration: BoxDecoration(
+            color: cs.surface,
+            border: Border(
+              top: BorderSide(color: cs.outline.withValues(alpha: 0.6)),
+            ),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _chatController,
+                      textInputAction: TextInputAction.send,
+                      minLines: 1,
+                      maxLines: 3,
+                      onSubmitted: (_) => _sendChatQuestion(currentItem),
+                      decoration: InputDecoration(
+                        hintText: s.askAiHint,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(
+                            color: cs.outline.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(22),
+                          borderSide: BorderSide(
+                            color: cs.outline.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: OutlinedButton(
-                      onPressed: () async {
-                        await appState.saveNotes(
-                          currentItem,
-                          _notesController.text.trim(),
-                        );
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(s.notesSaved)),
-                        );
-                      },
-                      child: Text(s.saveNotes),
-                    ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: _chatLoading
+                        ? null
+                        : () => _sendChatQuestion(currentItem),
+                    icon: _chatLoading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.send_rounded, size: 19),
+                    tooltip: s.askAiTitle,
                   ),
                 ],
               ),
             ),
           ),
-
-          const SizedBox(height: 20),
-          OutlinedButton.icon(
-            onPressed: () => _openOriginal(currentItem.url),
-            icon: const Icon(Icons.open_in_new_outlined, size: 18),
-            label: Text(s.visitOriginal),
-            style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          ),
-          const SizedBox(height: 32),
-        ],
+        ),
       ),
     );
   }

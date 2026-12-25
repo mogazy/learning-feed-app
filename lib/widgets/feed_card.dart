@@ -22,15 +22,26 @@ class FeedCard extends StatelessWidget {
     final titleDir = detectTextDirection(item.title);
     final (typeLabel, badgeColor) = _typeMeta(item.type, s, cs);
 
+    final hasImage =
+        item.thumbnailUrl != null && item.thumbnailUrl!.isNotEmpty;
+    final hasPdf = item.pdfUrl != null && item.pdfUrl!.isNotEmpty;
+    final snippet = _extractSnippet(item.contentText);
+
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(hasImage ? 12 : 14),
+        side: BorderSide(
+          color: cs.outline.withValues(alpha: hasImage ? 0.85 : 0.42),
+        ),
+      ),
       child: InkWell(
         onTap: onTap,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (item.thumbnailUrl != null && item.thumbnailUrl!.isNotEmpty)
+            if (hasImage)
               Stack(
                 children: [
                   SizedBox(
@@ -60,6 +71,23 @@ class FeedCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (item.type.isYouTube)
+                    Positioned(
+                      bottom: 10,
+                      left: 10,
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.72),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                    ),
                   if (item.isViewed)
                     Positioned(
                       top: 10,
@@ -84,37 +112,103 @@ class FeedCard extends StatelessWidget {
                       ),
                     ),
                 ],
+              )
+            else
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+                decoration: BoxDecoration(
+                  color: badgeColor.withValues(alpha: 0.07),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: badgeColor.withValues(alpha: 0.12),
+                    ),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(_typeIcon(item.type), size: 14, color: badgeColor),
+                    const SizedBox(width: 6),
+                    Text(
+                      typeLabel,
+                      style: TextStyle(
+                        color: badgeColor,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (item.isViewed)
+                      Icon(
+                        Icons.visibility_outlined,
+                        size: 14,
+                        color: cs.onSurfaceVariant,
+                      ),
+                  ],
+                ),
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                hasImage ? 14 : 13,
+                16,
+                12,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  // Editorial metadata line: type label · source · date · reading time
+                  // Editorial metadata line: type label · PDF badge · source · date · reading time
                   Row(
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: badgeColor.withValues(alpha: 0.10),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: badgeColor.withValues(alpha: 0.25),
+                      if (hasImage) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: badgeColor.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Text(
+                            typeLabel,
+                            style: TextStyle(
+                              color: badgeColor,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        child: Text(
-                          typeLabel,
-                          style: TextStyle(
-                            color: badgeColor,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(width: 6),
+                      ],
+                      if (hasPdf) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cs.primary.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: cs.primary.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Text(
+                            'PDF',
+                            style: TextStyle(
+                              color: cs.primary,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
+                        const SizedBox(width: 6),
+                      ],
                       Expanded(
                         child: Text(
                           [
@@ -133,14 +227,6 @@ class FeedCard extends StatelessWidget {
                                   ),
                         ),
                       ),
-                      if (item.isViewed &&
-                          (item.thumbnailUrl == null ||
-                              item.thumbnailUrl!.isEmpty))
-                        Icon(
-                          Icons.visibility_outlined,
-                          size: 15,
-                          color: cs.onSurfaceVariant,
-                        ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -156,6 +242,21 @@ class FeedCard extends StatelessWidget {
                           ),
                     ),
                   ),
+                  if (snippet.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Directionality(
+                      textDirection: detectTextDirection(snippet),
+                      child: Text(
+                        snippet,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: cs.onSurfaceVariant,
+                              height: 1.45,
+                            ),
+                      ),
+                    ),
+                  ],
                   if (item.authors != null && item.authors!.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Text(
@@ -164,11 +265,12 @@ class FeedCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: cs.onSurfaceVariant,
+                            fontSize: 11.5,
                           ),
                     ),
                   ],
                   const SizedBox(height: 10),
-                  Divider(height: 1, color: cs.outline.withValues(alpha: 0.6)),
+                  Divider(height: 1, color: cs.outline.withValues(alpha: 0.5)),
                   const SizedBox(height: 4),
                   Row(
                     children: [
@@ -311,6 +413,11 @@ class FeedCard extends StatelessWidget {
           s.badgeArticle,
           cs.primary,
         );
+      case ContentType.book:
+        return (
+          s.badgeBook,
+          isDark ? const Color(0xFFFFB74D) : const Color(0xFFB26A00),
+        );
       case ContentType.video:
       case ContentType.short:
         return (
@@ -318,5 +425,43 @@ class FeedCard extends StatelessWidget {
           isDark ? const Color(0xFFE57373) : const Color(0xFFB33A42),
         );
     }
+  }
+
+  IconData _typeIcon(ContentType type) {
+    switch (type) {
+      case ContentType.research:
+        return Icons.science_outlined;
+      case ContentType.article:
+        return Icons.article_outlined;
+      case ContentType.book:
+        return Icons.menu_book_outlined;
+      case ContentType.video:
+      case ContentType.short:
+        return Icons.play_circle_outline_rounded;
+    }
+  }
+
+  String _extractSnippet(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return '';
+    final lines = raw
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) =>
+            l.isNotEmpty &&
+            !l.startsWith('#') &&
+            !l.startsWith('http') &&
+            !l.startsWith('DOI:') &&
+            !l.startsWith('**Authors:**') &&
+            !l.startsWith('**Published:**') &&
+            !l.startsWith('**Duration:**') &&
+            !l.startsWith('**Channel:**') &&
+            !l.startsWith('**PDF / Archive:**'))
+        .toList();
+    if (lines.isEmpty) return '';
+    return lines
+        .join(' ')
+        .replaceAll('**', '')
+        .replaceAll('`', '')
+        .trim();
   }
 }

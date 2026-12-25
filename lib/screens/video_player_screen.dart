@@ -16,7 +16,6 @@ class VideoPlayerScreen extends StatefulWidget {
 
 class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   YoutubePlayerController? _controller;
-  late final TextEditingController _notesController;
 
   String? _extractVideoId(String url) {
     final uri = Uri.tryParse(url);
@@ -33,7 +32,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    _notesController = TextEditingController(text: widget.item.notes ?? '');
     final videoId = _extractVideoId(widget.item.url);
     if (videoId != null && videoId.isNotEmpty) {
       _controller = YoutubePlayerController.fromVideoId(
@@ -49,14 +47,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   @override
   void dispose() {
     _controller?.close();
-    _notesController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
-    final s = appState.strings;
     final cs = Theme.of(context).colorScheme;
     final currentItem = appState.items.firstWhere(
       (e) => e.id == widget.item.id,
@@ -104,56 +100,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                         ),
                   ),
                 ),
-                const SizedBox(height: 20),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.edit_note, color: cs.primary),
-                            const SizedBox(width: 8),
-                            Text(
-                              s.personalNotes,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ],
+                if (currentItem.publishedDate != null &&
+                    currentItem.publishedDate!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    currentItem.publishedDate!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
                         ),
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: _notesController,
-                          maxLines: 3,
-                          decoration: InputDecoration(
-                            hintText: s.notesHint,
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: FilledButton.tonal(
-                            onPressed: () async {
-                              await appState.saveNotes(
-                                currentItem,
-                                _notesController.text.trim(),
-                              );
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(s.notesSaved)),
-                              );
-                            },
-                            child: Text(s.saveNotes),
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

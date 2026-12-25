@@ -4,7 +4,8 @@ enum ContentType {
   video,
   short,
   research,
-  article;
+  article,
+  book;
 
   String get dbValue => name;
 
@@ -16,13 +17,17 @@ enum ContentType {
   }
 
   bool get isYouTube => this == ContentType.video || this == ContentType.short;
-  bool get isReadable => this == ContentType.research || this == ContentType.article;
+  bool get isReadable =>
+      this == ContentType.research ||
+      this == ContentType.article ||
+      this == ContentType.book;
 }
 
 class ContentItem {
   final String id;
   final String title;
   final String url;
+  final String? pdfUrl;
   final String? thumbnailUrl;
   final String sourceName;
   final ContentType type;
@@ -45,6 +50,7 @@ class ContentItem {
     required this.id,
     required this.title,
     required this.url,
+    this.pdfUrl,
     this.thumbnailUrl,
     required this.sourceName,
     required this.type,
@@ -75,6 +81,7 @@ class ContentItem {
     String? id,
     String? title,
     String? url,
+    String? pdfUrl,
     String? thumbnailUrl,
     String? sourceName,
     ContentType? type,
@@ -97,6 +104,7 @@ class ContentItem {
       id: id ?? this.id,
       title: title ?? this.title,
       url: url ?? this.url,
+      pdfUrl: pdfUrl ?? this.pdfUrl,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       sourceName: sourceName ?? this.sourceName,
       type: type ?? this.type,
@@ -122,6 +130,7 @@ class ContentItem {
       'id': id,
       'title': title,
       'url': url,
+      'pdf_url': pdfUrl,
       'thumbnail_url': thumbnailUrl,
       'source_name': sourceName,
       'type': type.dbValue,
@@ -156,6 +165,7 @@ class ContentItem {
       id: map['id'] as String,
       title: map['title'] as String,
       url: map['url'] as String,
+      pdfUrl: map['pdf_url'] as String?,
       thumbnailUrl: map['thumbnail_url'] as String?,
       sourceName: map['source_name'] as String? ?? '',
       type: ContentType.fromDb(map['type'] as String? ?? 'article'),

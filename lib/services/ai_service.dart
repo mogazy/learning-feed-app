@@ -235,6 +235,124 @@ class AiService {
     }
   }
 
+  Future<String> askAboutArticle({
+    required AiProvider provider,
+    required String? apiKey,
+    required String? model,
+    required String articleTitle,
+    required String articleContent,
+    required String question,
+    required bool isArabic,
+  }) async {
+    if (apiKey == null || apiKey.trim().isEmpty) {
+      throw const AiError(AiErrorType.missingKey, 'Missing API key.');
+    }
+
+    final cleanQuestion = question.trim();
+    if (cleanQuestion.isEmpty) {
+      throw const AiError(AiErrorType.unknown, 'Question is empty.');
+    }
+
+    final contextBody = articleContent.trim();
+    final safeContext = contextBody.length > maxInputChars
+        ? '${contextBody.substring(0, maxInputChars)}\n\n[Truncated]'
+        : contextBody;
+
+    final prompt = isArabic
+        ? 'أنت مساعد قراءة ذكي. أجب عن سؤال المستخدم بإيجاز ووضوح بالاعتماد على سياق المقال التالي:\n\n'
+            'عنوان المقال: $articleTitle\n'
+            'المحتوى:\n$safeContext\n\n'
+            'سؤال المستخدم: $cleanQuestion'
+        : 'You are a concise reading assistant. Answer the user question clearly based on the following article context:\n\n'
+            'Title: $articleTitle\n'
+            'Content:\n$safeContext\n\n'
+            'Question: $cleanQuestion';
+
+    try {
+      switch (provider) {
+        case AiProvider.gemini:
+          final m = model ?? 'gemini-2.5-flash';
+          final uri = Uri.parse(
+            'https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent?key=${apiKey.trim()}',
+          );
+          final res = await http
+              .post(
+                uri,
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'contents': [
+                    {
+                      'parts': [
+                        {'text': prompt}
+                      ]
+                    }
+                  ]
+                }),
+              )
+              .timeout(const Duration(seconds: 45));
+          _checkStatus(res.statusCode);
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          final candidates = data['candidates'] as List<dynamic>? ?? [];
+          if (candidates.isEmpty) {
+            throw const AiError(AiErrorType.unknown, 'Empty Gemini response.');
+          }
+          return candidates[0]['content']['parts'][0]['text'] as String;
+
+        case AiProvider.openai:
+          final m = model ?? 'gpt-4o-mini';
+          final uri = Uri.parse('https://api.openai.com/v1/chat/completions');
+          final res = await http
+              .post(
+                uri,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'Authorization': 'Bearer ${apiKey.trim()}',
+                },
+                body: jsonEncode({
+                  'model': m,
+                  'messages': [
+                    {'role': 'user', 'content': prompt}
+                  ],
+                }),
+              )
+              .timeout(const Duration(seconds: 45));
+          _checkStatus(res.statusCode);
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          return data['choices'][0]['message']['content'] as String;
+
+        case AiProvider.claude:
+          final m = model ?? 'claude-3-5-haiku-latest';
+          final uri = Uri.parse('https://api.anthropic.com/v1/messages');
+          final res = await http
+              .post(
+                uri,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'x-api-key': apiKey.trim(),
+                  'anthropic-version': '2023-06-01',
+                },
+                body: jsonEncode({
+                  'model': m,
+                  'max_tokens': 1024,
+                  'messages': [
+                    {'role': 'user', 'content': prompt}
+                  ],
+                }),
+              )
+              .timeout(const Duration(seconds: 45));
+          _checkStatus(res.statusCode);
+          final data = jsonDecode(res.body) as Map<String, dynamic>;
+          return data['content'][0]['text'] as String;
+      }
+    } on AiError {
+      rethrow;
+    } on SocketException {
+      throw const AiError(AiErrorType.quotaOrNetwork, 'Network error.');
+    } catch (e) {
+      throw AiError(AiErrorType.unknown, e.toString());
+    }
+  }
+
   void _checkStatus(int code) {
     if (code == 401 || code == 403) {
       throw const AiError(AiErrorType.invalidKey, 'Invalid API key.');
