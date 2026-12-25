@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "keywords": [
+    { "term": "Artificial Intelligence", "term_ar": "الذكاء الاصطناعي", "weight": 1.0, "muted": false, "category": "tech" },
+    { "term": "Machine Learning", "term_ar": "تعلم الآلة", "weight": 1.0, "muted": false, "category": "tech" },
+    { "term": "Neuroscience", "term_ar": "علم الأعصاب", "weight": 1.0, "muted": false, "category": "science" },
+    { "term": "Quantum Computing", "term_ar": "الحوسبة الكمومية", "weight": 0.8, "muted": false, "category": "tech" },
+    { "term": "Philosophy", "term_ar": "الفلسفة", "weight": 0.9, "muted": false, "category": "humanities" },
+    { "term": "History of Science", "term_ar": "تاريخ العلوم", "weight": 0.9, "muted": false, "category": "humanities" },
+    { "term": "Software Architecture", "term_ar": "هندسة البرمجيات", "weight": 1.0, "muted": false, "category": "tech" },
+    { "term": "Cognitive Psychology", "term_ar": "علم النفس المعرفي", "weight": 0.85, "muted": false, "category": "science" },
+    { "term": "Astrophysics", "term_ar": "الفيزياء الفلكية", "weight": 0.8, "muted": false, "category": "science" },
+    { "term": "Productivity & Learning", "term_ar": "الإنتاجية والتعلم", "weight": 0.95, "muted": false, "category": "general" }
+  ]
+}
