@@ -684,4 +684,311 @@ class LiveFeedService {
     }
     return out;
   }
+
+  static final Map<String, WikiFullArticle> _wikiFullCache = {};
+  static final Map<String, List<ArticleReference>> _refCache = {};
+  static final Map<String, String> _translationCache = {};
+
+  /// Fetches the full Wikipedia article (without exintro=1), inline explanatory images,
+  /// and external references, cached in memory per session.
+  Future<WikiFullArticle?> fetchWikipediaFullArticle(
+    ContentItem item,
+  ) async {
+    if (!item.id.startsWith('wiki-')) return null;
+    if (_wikiFullCache.containsKey(item.id)) {
+      return _wikiFullCache[item.id];
+    }
+
+    final parts = item.id.split('-');
+    final lang = parts.length >= 3 ? parts[1] : 'en';
+    final title = item.title;
+
+    try {
+      final extractUri = Uri.parse(
+        'https://$lang.wikipedia.org/w/api.php'
+        '?action=query&titles=${Uri.encodeQueryComponent(title)}'
+        '&prop=extracts|extlinks|info&inprop=url'
+        '&explaintext=1&redirects=1&ellimit=15&format=json&utf8=1',
+      );
+      final imagesUri = Uri.parse(
+        'https://$lang.wikipedia.org/w/api.php'
+        '?action=query&titles=${Uri.encodeQueryComponent(title)}'
+        '&generator=images&gimlimit=12'
+        '&prop=imageinfo&iiprop=url&iiurlwidth=800&format=json&utf8=1',
+      );
+
+      final responses = await Future.wait([
+        http.get(extractUri, headers: _defaultHeaders).timeout(_timeout),
+        http.get(imagesUri, headers: _defaultHeaders).timeout(_timeout),
+      ]);
+
+      String fullExtract = '';
+      final references = <ArticleReference>[];
+      if (responses[0].statusCode == 200) {
+        final data = jsonDecode(responses[0].body) as Map<String, dynamic>;
+        final pages = data['query']?['pages'] as Map<String, dynamic>? ?? {};
+        for (final entry in pages.values) {
+          final p = entry as Map<String, dynamic>;
+          fullExtract = (p['extract'] as String? ?? '').trim();
+          final extlinks = p['extlinks'] as List<dynamic>? ?? [];
+          for (final link in extlinks) {
+            final url = (link['*'] as String? ?? link['url'] as String? ?? '').trim();
+            if (url.startsWith('http')) {
+              final host = Uri.tryParse(url)?.host.replaceFirst('www.', '') ?? url;
+              references.add(ArticleReference(title: host, url: url));
+            }
+          }
+          break;
+        }
+      }
+
+      final images = <String>[];
+      if (responses[1].statusCode == 200) {
+        final data = jsonDecode(responses[1].body) as Map<String, dynamic>;
+        final pages = data['query']?['pages'] as Map<String, dynamic>? ?? {};
+        for (final entry in pages.values) {
+          final p = entry as Map<String, dynamic>;
+          final info = (p['imageinfo'] as List<dynamic>? ?? []);
+          if (info.isEmpty) continue;
+          final url = (info.first['thumburl'] as String? ??
+                  info.first['url'] as String? ??
+                  '')
+              .trim();
+          final lower = url.toLowerCase();
+          if (url.isEmpty ||
+              lower.endsWith('.svg') ||
+              lower.contains('commons-logo') ||
+              lower.contains('wikimedia') ||
+              lower.contains('ambox') ||
+              lower.contains('padlock') ||
+              lower.contains('icon')) {
+            continue;
+          }
+          if (url != item.thumbnailUrl) {
+            images.add(url);
+          }
+        }
+      }
+
+      final formatted = _formatWikipediaExtract(fullExtract);
+      if (formatted.isEmpty && images.isEmpty && references.isEmpty) {
+        return null;
+      }
+
+      final result = WikiFullArticle(
+        formattedMarkdown: formatted,
+        images: images.take(6).toList(),
+        references: references,
+      );
+      _wikiFullCache[item.id] = result;
+      if (references.isNotEmpty) {
+        _refCache[item.id] = references;
+      }
+      return result;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _formatWikipediaExtract(String raw) {
+    if (raw.isEmpty) return '';
+    final lines = raw.split('\n');
+    final out = StringBuffer();
+    for (final line in lines) {
+      final t = line.trim();
+      if (t.isEmpty) {
+        out.writeln();
+        continue;
+      }
+      if (t.startsWith('=== ') && t.endsWith(' ===')) {
+        final h = t.substring(4, t.length - 4).trim();
+        out.writeln('\n### $h\n');
+      } else if (t.startsWith('== ') && t.endsWith(' ==')) {
+        final h = t.substring(3, t.length - 3).trim();
+        // Skip empty trailing "See also" / "References" / "External links" headers if we show our own accordion
+        final lower = h.toLowerCase();
+        if (lower == 'references' ||
+            lower == 'external links' ||
+            lower == 'المراجع' ||
+            lower == 'وصلات خارجية' ||
+            lower == 'انظر أيضًا' ||
+            lower == 'انظر أيضاً') {
+          break;
+        }
+        out.writeln('\n## $h\n');
+      } else {
+        // Subtly highlight years/dates in parentheses and bullet-like lines
+        var formatted = t.replaceAllMapped(
+          RegExp(r'\((\d{4}(?:[–-]\d{4})?)\)'),
+          (m) => '(**${m.group(1)}**)',
+        );
+        out.writeln('$formatted\n');
+      }
+    }
+    return out.toString().trim();
+  }
+
+  /// Fetches references from Wikipedia, OpenAlex (referenced_works), or CrossRef (reference).
+  Future<List<ArticleReference>> fetchReferencesForItem(ContentItem item) async {
+    if (_refCache.containsKey(item.id)) {
+      return _refCache[item.id]!;
+    }
+
+    final refs = <ArticleReference>[];
+    try {
+      if (item.id.startsWith('wiki-')) {
+        final full = await fetchWikipediaFullArticle(item);
+        if (full != null) refs.addAll(full.references);
+      } else if (item.doi != null && item.doi!.isNotEmpty) {
+        // Try OpenAlex referenced_works first
+        final oaUri = Uri.parse(
+          'https://api.openalex.org/works/https://doi.org/${Uri.encodeComponent(item.doi!)}',
+        );
+        final oaRes =
+            await http.get(oaUri, headers: _defaultHeaders).timeout(_timeout);
+        if (oaRes.statusCode == 200) {
+          final oaData = jsonDecode(oaRes.body) as Map<String, dynamic>;
+          final refIds = (oaData['referenced_works'] as List<dynamic>? ?? [])
+              .take(10)
+              .map((e) => e.toString().split('/').last)
+              .where((id) => id.isNotEmpty)
+              .toList();
+          if (refIds.isNotEmpty) {
+            final batchUri = Uri.parse(
+              'https://api.openalex.org/works'
+              '?filter=openalex_id:${refIds.join('|')}'
+              '&select=id,title,doi,primary_location&per-page=10',
+            );
+            final batchRes = await http
+                .get(batchUri, headers: _defaultHeaders)
+                .timeout(_timeout);
+            if (batchRes.statusCode == 200) {
+              final batchData =
+                  jsonDecode(batchRes.body) as Map<String, dynamic>;
+              final results = batchData['results'] as List<dynamic>? ?? [];
+              for (final r in results) {
+                final title = (r['title'] as String? ?? '').trim();
+                final rawDoi = r['doi'] as String?;
+                final doi = rawDoi?.replaceFirst('https://doi.org/', '').trim();
+                final url =
+                    r['primary_location']?['landing_page_url'] as String? ??
+                        (doi != null ? 'https://doi.org/$doi' : null);
+                if (title.isNotEmpty) {
+                  refs.add(ArticleReference(title: title, url: url, doi: doi));
+                }
+              }
+            }
+          }
+        }
+
+        // Fallback to CrossRef references if OpenAlex yielded none
+        if (refs.isEmpty) {
+          final crUri = Uri.parse(
+            'https://api.crossref.org/works/${Uri.encodeComponent(item.doi!)}',
+          );
+          final crRes =
+              await http.get(crUri, headers: _defaultHeaders).timeout(_timeout);
+          if (crRes.statusCode == 200) {
+            final crData = jsonDecode(crRes.body) as Map<String, dynamic>;
+            final refList =
+                crData['message']?['reference'] as List<dynamic>? ?? [];
+            for (final r in refList.take(12)) {
+              final doi = (r['DOI'] as String?)?.trim();
+              final title = (r['article-title'] as String? ??
+                      r['volume-title'] as String? ??
+                      r['unstructured'] as String? ??
+                      doi ??
+                      '')
+                  .trim();
+              if (title.isEmpty) continue;
+              final url = (r['URL'] as String?)?.trim() ??
+                  (doi != null && doi.isNotEmpty ? 'https://doi.org/$doi' : null);
+              refs.add(ArticleReference(title: title, url: url, doi: doi));
+            }
+          }
+        }
+      }
+    } catch (_) {}
+
+    _refCache[item.id] = refs;
+    return refs;
+  }
+
+  /// Fast non-AI translation using Google Translate public endpoint, cached in memory.
+  Future<String> translateTextNonAi(
+    String cacheKey,
+    String text, {
+    required String targetLang,
+  }) async {
+    final fullKey = '$cacheKey::$targetLang';
+    if (_translationCache.containsKey(fullKey)) {
+      return _translationCache[fullKey]!;
+    }
+
+    final clean = text.trim();
+    if (clean.isEmpty) return '';
+
+    // Split into ~1400-char chunks at newline boundaries
+    final chunks = <String>[];
+    final buffer = StringBuffer();
+    for (final line in clean.split('\n')) {
+      if (buffer.length + line.length + 1 > 1400 && buffer.isNotEmpty) {
+        chunks.add(buffer.toString());
+        buffer.clear();
+      }
+      buffer.writeln(line);
+    }
+    if (buffer.isNotEmpty) {
+      chunks.add(buffer.toString());
+    }
+
+    final translatedChunks = <String>[];
+    for (final chunk in chunks.take(12)) {
+      final uri = Uri.parse(
+        'https://translate.googleapis.com/translate_a/single'
+        '?client=gtx&sl=auto&tl=$targetLang&dt=t&q=${Uri.encodeQueryComponent(chunk)}',
+      );
+      final res = await http.get(uri, headers: _defaultHeaders).timeout(_timeout);
+      if (res.statusCode != 200) {
+        throw Exception('Translation HTTP ${res.statusCode}');
+      }
+      final decoded = jsonDecode(res.body) as List<dynamic>;
+      final sentences = decoded.first as List<dynamic>;
+      final sb = StringBuffer();
+      for (final s in sentences) {
+        if (s is List && s.isNotEmpty && s.first != null) {
+          sb.write(s.first.toString());
+        }
+      }
+      translatedChunks.add(sb.toString());
+    }
+
+    final result = translatedChunks.join('\n').trim();
+    _translationCache[fullKey] = result;
+    return result;
+  }
+}
+
+class ArticleReference {
+  final String title;
+  final String? url;
+  final String? doi;
+
+  const ArticleReference({
+    required this.title,
+    this.url,
+    this.doi,
+  });
+}
+
+class WikiFullArticle {
+  final String formattedMarkdown;
+  final List<String> images;
+  final List<ArticleReference> references;
+
+  const WikiFullArticle({
+    required this.formattedMarkdown,
+    required this.images,
+    required this.references,
+  });
 }

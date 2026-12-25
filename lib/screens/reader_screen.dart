@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../models/ai_models.dart';
 import '../models/content_item.dart';
 import '../services/live_feed_service.dart';
 import '../state/app_state.dart';
 import '../utils/text_direction_helper.dart';
+import 'image_viewer_screen.dart';
+import 'pdf_viewer_screen.dart';
+import 'search_screen.dart';
 
 class ReaderScreen extends StatefulWidget {
   final ContentItem item;
@@ -46,13 +50,50 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _doiLoading = false;
   DoiMetadata? _doiMeta;
 
+  // Full Wikipedia & References state
+  bool _fullArticleLoading = false;
+  String? _fullMarkdown;
+  List<String> _inlineImages = [];
+  List<ArticleReference> _references = [];
+
+  // Non-AI translation state
+  bool _translating = false;
+  bool _showTranslated = false;
+  String? _translatedTitle;
+  String? _translatedBody;
+
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<AppState>().markViewed(widget.item);
+      _loadRichContent();
     });
+  }
+
+  Future<void> _loadRichContent() async {
+    if (widget.item.id.startsWith('wiki-')) {
+      setState(() => _fullArticleLoading = true);
+      final full = await _liveFeed.fetchWikipediaFullArticle(widget.item);
+      if (!mounted) return;
+      setState(() {
+        _fullArticleLoading = false;
+        if (full != null) {
+          if (full.formattedMarkdown.isNotEmpty) {
+            _fullMarkdown = full.formattedMarkdown;
+          }
+          _inlineImages = full.images;
+          _references = full.references;
+        }
+      });
+    } else {
+      final refs = await _liveFeed.fetchReferencesForItem(widget.item);
+      if (!mounted) return;
+      if (refs.isNotEmpty) {
+        setState(() => _references = refs);
+      }
+    }
   }
 
   void _onScroll() {
@@ -73,6 +114,71 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _scrollController.dispose();
     _chatController.dispose();
     super.dispose();
+  }
+
+  Future<void> _toggleNonAiTranslation(
+    ContentItem currentItem,
+    String originalBody,
+  ) async {
+    if (_translating) return;
+    final savedOffset =
+        _scrollController.hasClients ? _scrollController.offset : 0.0;
+
+    if (_showTranslated) {
+      setState(() => _showTranslated = false);
+      _restoreScroll(savedOffset);
+      return;
+    }
+
+    if (_translatedBody != null) {
+      setState(() => _showTranslated = true);
+      _restoreScroll(savedOffset);
+      return;
+    }
+
+    setState(() => _translating = true);
+    try {
+      final isOriginalRtl = detectTextDirection(originalBody) == TextDirection.rtl;
+      final targetLang = isOriginalRtl ? 'en' : 'ar';
+
+      final results = await Future.wait([
+        _liveFeed.translateTextNonAi(
+          '${currentItem.id}-title',
+          currentItem.title,
+          targetLang: targetLang,
+        ),
+        _liveFeed.translateTextNonAi(
+          '${currentItem.id}-body',
+          originalBody,
+          targetLang: targetLang,
+        ),
+      ]);
+
+      if (!mounted) return;
+      setState(() {
+        _translatedTitle = results[0];
+        _translatedBody = results[1];
+        _showTranslated = true;
+        _translating = false;
+      });
+      _restoreScroll(savedOffset);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _translating = false);
+      final s = context.read<AppState>().strings;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.networkQuotaError)),
+      );
+    }
+  }
+
+  void _restoreScroll(double offset) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        final max = _scrollController.position.maxScrollExtent;
+        _scrollController.jumpTo(offset.clamp(0.0, max));
+      }
+    });
   }
 
   Future<void> _lookupDoi(ContentItem currentItem) async {
@@ -130,7 +236,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _aiError = null;
     });
     try {
-      final result = await appState.runAiOnItem(widget.item, action);
+      final itemWithFullText = _fullMarkdown != null
+          ? widget.item.copyWith(contentText: _fullMarkdown)
+          : widget.item;
+      final result = await appState.runAiOnItem(itemWithFullText, action);
       if (!mounted) return;
       setState(() {
         _aiOutput = result;
@@ -158,6 +267,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  void _openSearchFor(String query) {
+    final clean = query.trim();
+    if (clean.isEmpty) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => SearchScreen(initialQuery: clean)),
+    );
+  }
+
+  void _openImageViewer(
+    ContentItem currentItem,
+    List<ViewerImage> gallery,
+    int index,
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ImageViewerScreen(
+          images: gallery,
+          initialIndex: index,
+          isSaved: currentItem.isSaved,
+          onSave: () => context.read<AppState>().toggleSave(currentItem),
+        ),
+      ),
+    );
+  }
+
   Future<void> _sendChatQuestion(ContentItem currentItem) async {
     final question = _chatController.text.trim();
     if (question.isEmpty || _chatLoading) return;
@@ -183,7 +317,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     });
 
     try {
-      final answer = await appState.askAiAboutItem(currentItem, question);
+      final contextItem = _fullMarkdown != null
+          ? currentItem.copyWith(contentText: _fullMarkdown)
+          : currentItem;
+      final answer = await appState.askAiAboutItem(contextItem, question);
       if (!mounted) return;
       setState(() {
         _chatMessages[_chatMessages.length - 1] = _ChatMessage(
@@ -213,6 +350,100 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  List<Widget> _buildInterleavedBody(
+    BuildContext context,
+    String markdownText,
+    TextDirection dir,
+    ContentItem currentItem,
+    List<ViewerImage> gallery,
+    int inlineStartIndex,
+  ) {
+    final mdStyle = MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
+      p: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.65),
+      h2: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            height: 1.45,
+          ),
+      h3: Theme.of(context).textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            height: 1.4,
+          ),
+      blockquoteDecoration: BoxDecoration(
+        color: Theme.of(context)
+            .colorScheme
+            .surfaceContainerHighest
+            .withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(8),
+        border: BorderDirectional(
+          start: BorderSide(
+            color: Theme.of(context).colorScheme.primary,
+            width: 3,
+          ),
+        ),
+      ),
+    );
+
+    if (_inlineImages.isEmpty) {
+      return [
+        Directionality(
+          textDirection: dir,
+          child: MarkdownBody(
+            data: markdownText,
+            selectable: true,
+            styleSheet: mdStyle,
+          ),
+        ),
+      ];
+    }
+
+    // Split by top-level sections (`\n## `) and interleave inline images cleanly
+    final rawSections = markdownText.split(RegExp(r'\n(?=## )'));
+    final widgets = <Widget>[];
+    int imgCursor = 0;
+
+    for (int i = 0; i < rawSections.length; i++) {
+      final section = rawSections[i].trim();
+      if (section.isEmpty) continue;
+      widgets.add(
+        Directionality(
+          textDirection: dir,
+          child: MarkdownBody(
+            data: section,
+            selectable: true,
+            styleSheet: mdStyle,
+          ),
+        ),
+      );
+      if (imgCursor < _inlineImages.length && (i % 2 == 0 || i == rawSections.length - 1)) {
+        final imgUrl = _inlineImages[imgCursor];
+        final galleryIdx = inlineStartIndex + imgCursor;
+        imgCursor++;
+        widgets.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: GestureDetector(
+              onTap: () => _openImageViewer(currentItem, gallery, galleryIdx),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  imgUrl,
+                  height: 195,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else {
+        widgets.add(const SizedBox(height: 12));
+      }
+    }
+
+    return widgets;
+  }
+
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
@@ -222,9 +453,47 @@ class _ReaderScreenState extends State<ReaderScreen> {
       (e) => e.id == widget.item.id,
       orElse: () => widget.item,
     );
-    final bodyText = currentItem.contentText ?? currentItem.title;
-    final titleDir = detectTextDirection(currentItem.title);
-    final bodyDir = detectTextDirection(bodyText);
+
+    final originalBody =
+        _fullMarkdown ?? currentItem.contentText ?? currentItem.title;
+    final displayTitle = (_showTranslated && _translatedTitle != null)
+        ? _translatedTitle!
+        : currentItem.title;
+    final displayBody = (_showTranslated && _translatedBody != null)
+        ? _translatedBody!
+        : originalBody;
+
+    final titleDir = detectTextDirection(displayTitle);
+    final bodyDir = detectTextDirection(displayBody);
+
+    final hasThumb = currentItem.thumbnailUrl != null &&
+        currentItem.thumbnailUrl!.isNotEmpty;
+    final gallery = <ViewerImage>[
+      if (hasThumb)
+        ViewerImage(
+          url: currentItem.thumbnailUrl!,
+          caption: currentItem.title,
+          source: currentItem.sourceName,
+        ),
+      ..._inlineImages.map(
+        (u) => ViewerImage(
+          url: u,
+          caption: currentItem.title,
+          source: currentItem.sourceName,
+        ),
+      ),
+    ];
+
+    final authorChips = (currentItem.authors ?? '')
+        .split(',')
+        .map((a) => a.trim())
+        .where((a) => a.isNotEmpty)
+        .toList();
+    final keywordChips = currentItem.keywords
+        .map((k) => k.trim())
+        .where((k) => k.isNotEmpty)
+        .toSet()
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -236,6 +505,41 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 fontWeight: FontWeight.w600,
               ),
         ),
+        actions: [
+          _translating
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ),
+                )
+              : IconButton(
+                  icon: Icon(
+                    Icons.translate_rounded,
+                    color: _showTranslated ? cs.primary : null,
+                  ),
+                  tooltip: _showTranslated ? s.showOriginal : s.translate,
+                  onPressed: () =>
+                      _toggleNonAiTranslation(currentItem, originalBody),
+                ),
+          IconButton(
+            icon: const Icon(Icons.share_outlined),
+            tooltip: s.share,
+            onPressed: () {
+              final shareUrl = currentItem.doi != null &&
+                      currentItem.doi!.isNotEmpty
+                  ? 'https://doi.org/${currentItem.doi}'
+                  : currentItem.url;
+              SharePlus.instance.share(
+                ShareParams(text: '$displayTitle\n$shareUrl'),
+              );
+            },
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(3),
           child: LinearProgressIndicator(
@@ -250,16 +554,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
         controller: _scrollController,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
         children: [
-          if (currentItem.thumbnailUrl != null &&
-              currentItem.thumbnailUrl!.isNotEmpty) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Image.network(
-                currentItem.thumbnailUrl!,
-                height: 190,
-                width: double.infinity,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          if (hasThumb) ...[
+            GestureDetector(
+              onTap: () => _openImageViewer(currentItem, gallery, 0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  currentItem.thumbnailUrl!,
+                  height: 190,
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
               ),
             ),
             const SizedBox(height: 18),
@@ -283,20 +589,50 @@ class _ReaderScreenState extends State<ReaderScreen> {
           Directionality(
             textDirection: titleDir,
             child: Text(
-              currentItem.title,
+              displayTitle,
               style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                     height: 1.35,
                   ),
             ),
           ),
-          if (currentItem.authors != null && currentItem.authors!.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              currentItem.authors!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
+          if (authorChips.isNotEmpty || keywordChips.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                ...authorChips.map(
+                  (author) => ActionChip(
+                    avatar: Icon(
+                      Icons.person_outline_rounded,
+                      size: 14,
+                      color: cs.primary,
+                    ),
+                    label: Text(
+                      author,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _openSearchFor(author),
                   ),
+                ),
+                ...keywordChips.map(
+                  (kw) => ActionChip(
+                    avatar: Icon(
+                      Icons.tag_rounded,
+                      size: 14,
+                      color: cs.onSurfaceVariant,
+                    ),
+                    label: Text(
+                      kw,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _openSearchFor(kw),
+                  ),
+                ),
+              ],
             ),
           ],
           const SizedBox(height: 16),
@@ -504,24 +840,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
           const SizedBox(height: 22),
           const Divider(),
-          const SizedBox(height: 20),
-
-          Directionality(
-            textDirection: bodyDir,
-            child: MarkdownBody(
-              data: bodyText,
-              selectable: true,
-              styleSheet:
-                  MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
-                p: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      height: 1.62,
-                    ),
-                h2: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      height: 1.4,
-                    ),
-              ),
+          if (_fullArticleLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: LinearProgressIndicator(minHeight: 2),
             ),
+          const SizedBox(height: 16),
+
+          ..._buildInterleavedBody(
+            context,
+            displayBody,
+            bodyDir,
+            currentItem,
+            gallery,
+            hasThumb ? 1 : 0,
           ),
 
           const SizedBox(height: 24),
@@ -545,7 +877,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: FilledButton.tonalIcon(
-                    onPressed: () => _openOriginal(currentItem.pdfUrl!),
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => PdfViewerScreen(
+                            title: currentItem.title,
+                            pdfUrl: currentItem.pdfUrl!,
+                            sourceUrl: currentItem.url,
+                          ),
+                        ),
+                      );
+                    },
                     icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                     label: Text(s.openPdf),
                     style: FilledButton.styleFrom(
@@ -558,6 +900,111 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
               ],
             ],
+          ),
+
+          // Collapsible References Section (collapsed by default)
+          const SizedBox(height: 18),
+          Container(
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest.withValues(alpha: 0.38),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: cs.outline.withValues(alpha: 0.5)),
+            ),
+            child: ExpansionTile(
+              initiallyExpanded: false,
+              shape: const Border(),
+              collapsedShape: const Border(),
+              leading: Icon(Icons.library_books_outlined,
+                  size: 19, color: cs.primary),
+              title: Text(
+                s.referencesTitle(_references.length),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              children: _references.isEmpty
+                  ? [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                        child: Text(
+                          s.noResults,
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ),
+                    ]
+                  : _references.map((ref) {
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Directionality(
+                              textDirection: detectTextDirection(ref.title),
+                              child: Text(
+                                ref.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                if (ref.doi != null || ref.title.isNotEmpty)
+                                  OutlinedButton.icon(
+                                    onPressed: () => _openSearchFor(
+                                      ref.doi ?? ref.title,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.travel_explore_rounded,
+                                      size: 14,
+                                    ),
+                                    label: Text(
+                                      s.openInLavexa,
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                    ),
+                                  ),
+                                if (ref.url != null && ref.url!.isNotEmpty)
+                                  TextButton.icon(
+                                    onPressed: () => _openOriginal(ref.url!),
+                                    icon: const Icon(
+                                      Icons.open_in_new_rounded,
+                                      size: 14,
+                                    ),
+                                    label: Text(
+                                      s.openInBrowser,
+                                      style: const TextStyle(fontSize: 11.5),
+                                    ),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const Divider(height: 12),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+            ),
           ),
 
           if (_chatMessages.isNotEmpty) ...[

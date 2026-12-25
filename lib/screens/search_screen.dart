@@ -10,7 +10,9 @@ import 'reader_screen.dart';
 import 'video_player_screen.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  final String? initialQuery;
+
+  const SearchScreen({super.key, this.initialQuery});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -30,7 +32,16 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _runLocalSearch('');
+    final initial = widget.initialQuery?.trim() ?? '';
+    if (initial.isNotEmpty) {
+      _controller.text = initial;
+      _runLocalSearch(initial);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _runLiveSearch(initial);
+      });
+    } else {
+      _runLocalSearch('');
+    }
   }
 
   ContentType? get _selectedType {

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/content_item.dart';
 import '../state/app_state.dart';
 import '../utils/text_direction_helper.dart';
@@ -288,37 +290,57 @@ class FeedCard extends StatelessWidget {
                         )
                       else
                         const Spacer(),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          item.isDownloaded
-                              ? Icons.download_done_rounded
-                              : Icons.download_outlined,
-                          color: item.isDownloaded
-                              ? cs.primary
-                              : cs.onSurfaceVariant,
-                          size: 19,
-                        ),
-                        tooltip: s.download,
-                        onPressed: () async {
-                          await appState.toggleDownload(item);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).clearSnackBars();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                item.isDownloaded
-                                    ? (appState.isArabic
-                                        ? 'تمت الإزالة من التنزيلات'
-                                        : 'Removed from downloads')
-                                    : (appState.isArabic
-                                        ? 'تم التنزيل للقراءة دون اتصال'
-                                        : 'Downloaded for offline reading'),
+                      if (!item.type.isYouTube)
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            item.isDownloaded
+                                ? Icons.download_done_rounded
+                                : Icons.download_outlined,
+                            color: item.isDownloaded
+                                ? cs.primary
+                                : cs.onSurfaceVariant,
+                            size: 19,
+                          ),
+                          tooltip: s.download,
+                          onPressed: () async {
+                            await appState.toggleDownload(item);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).clearSnackBars();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  item.isDownloaded
+                                      ? (appState.isArabic
+                                          ? 'تمت الإزالة من التنزيلات'
+                                          : 'Removed from downloads')
+                                      : (appState.isArabic
+                                          ? 'تم التنزيل للقراءة دون اتصال'
+                                          : 'Downloaded for offline reading'),
+                                ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
+                            );
+                          },
+                        )
+                      else
+                        IconButton(
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(
+                            Icons.open_in_new_rounded,
+                            color: cs.onSurfaceVariant,
+                            size: 19,
+                          ),
+                          tooltip: s.openInYouTube,
+                          onPressed: () async {
+                            final uri = Uri.tryParse(item.url);
+                            if (uri != null) {
+                              await launchUrl(
+                                uri,
+                                mode: LaunchMode.externalApplication,
+                              );
+                            }
+                          },
+                        ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         icon: Icon(
@@ -386,6 +408,20 @@ class FeedCard extends StatelessWidget {
                                 ),
                               ),
                             ),
+                          );
+                        },
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.share_outlined,
+                          color: cs.onSurfaceVariant,
+                          size: 18,
+                        ),
+                        tooltip: s.share,
+                        onPressed: () {
+                          SharePlus.instance.share(
+                            ShareParams(text: '${item.title}\n${item.url}'),
                           );
                         },
                       ),

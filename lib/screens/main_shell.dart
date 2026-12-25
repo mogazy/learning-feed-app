@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/content_item.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/text_direction_helper.dart';
 import '../widgets/feed_card.dart';
 import 'categories_screen.dart';
 import 'my_space_screen.dart';
@@ -187,8 +189,21 @@ class _HomeFeedView extends StatefulWidget {
   State<_HomeFeedView> createState() => _HomeFeedViewState();
 }
 
+class _GoldenCardData {
+  final String title;
+  final String definition;
+  final List<String> keywords;
+
+  const _GoldenCardData({
+    required this.title,
+    required this.definition,
+    required this.keywords,
+  });
+}
+
 class _HomeFeedViewState extends State<_HomeFeedView> {
   final ScrollController _scrollController = ScrollController();
+  final Map<String, _GoldenCardData> _goldenCache = {};
 
   @override
   void initState() {
@@ -209,6 +224,46 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  _GoldenCardData? _getOrBuildGolden(List<ContentItem> wikiItems, int slot) {
+    if (wikiItems.isEmpty) return null;
+    final wiki = wikiItems[slot % wikiItems.length];
+    if (_goldenCache.containsKey(wiki.id)) {
+      return _goldenCache[wiki.id];
+    }
+
+    final rawLines = (wiki.contentText ?? '')
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) =>
+            l.isNotEmpty &&
+            !l.startsWith('#') &&
+            !l.startsWith('http') &&
+            l != wiki.title.trim())
+        .join(' ');
+    if (rawLines.isEmpty) return null;
+
+    // Extract first 1-2 sentences
+    final sentences = rawLines.split(RegExp(r'(?<=[.!?؟])\s+'));
+    final definition = sentences.take(2).join(' ').trim();
+    if (definition.isEmpty) return null;
+
+    final chips = <String>{
+      ...wiki.keywords.where((k) => k.trim().isNotEmpty),
+      ...wiki.title
+          .split(RegExp(r'[\s،,:()\-]+'))
+          .where((w) => w.trim().length >= 3)
+          .take(4),
+    }.take(6).toList();
+
+    final data = _GoldenCardData(
+      title: 'تعرّف على ${wiki.title}',
+      definition: definition,
+      keywords: chips,
+    );
+    _goldenCache[wiki.id] = data;
+    return data;
   }
 
   @override
@@ -258,6 +313,30 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
       );
     }
 
+    final wikiItems = feed
+        .where((i) =>
+            i.id.startsWith('wiki-') &&
+            i.contentText != null &&
+            i.contentText!.trim().isNotEmpty)
+        .toList();
+
+    final suggestionTerms = <String>{
+      ...appState.keywords.where((k) => !k.muted).map((k) => k.term),
+      if (appState.isArabic) ...[
+        'الذكاء الاصطناعي',
+        'الفيزياء الكمومية',
+        'علم الأعصاب',
+        'تاريخ العلوم',
+        'الطب الحديث',
+      ] else ...[
+        'Artificial Intelligence',
+        'Quantum Physics',
+        'Neuroscience',
+        'History of Science',
+        'Modern Medicine',
+      ],
+    }.take(10).toList();
+
     return RefreshIndicator(
       onRefresh: () => appState.fetchLiveFeed(refresh: true),
       child: ListView.builder(
@@ -284,19 +363,242 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
           }
 
           final item = feed[index];
-          return FeedCard(
-            item: item,
-            onTap: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => item.type.isYouTube
-                      ? VideoPlayerScreen(item: item)
-                      : ReaderScreen(item: item),
+          final showCarousel = index > 0 && index % 4 == 0;
+          final showGolden =
+              index > 0 && index % 7 == 0 && wikiItems.isNotEmpty;
+          final goldenData = showGolden
+              ? _getOrBuildGolden(wikiItems, index ~/ 7)
+              : null;
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              FeedCard(
+                item: item,
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => item.type.isYouTube
+                          ? VideoPlayerScreen(item: item)
+                          : ReaderScreen(item: item),
+                    ),
+                  );
+                },
+              ),
+              if (showCarousel && suggestionTerms.isNotEmpty)
+                _HorizontalTopicStrip(
+                  title: s.exploreMoreTopics,
+                  terms: suggestionTerms,
+                  offset: index,
                 ),
-              );
-            },
+              if (goldenData != null) _GoldenLearnCard(data: goldenData),
+            ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _HorizontalTopicStrip extends StatelessWidget {
+  final String title;
+  final List<String> terms;
+  final int offset;
+
+  const _HorizontalTopicStrip({
+    required this.title,
+    required this.terms,
+    required this.offset,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final rotated = [
+      ...terms.skip(offset % terms.length),
+      ...terms.take(offset % terms.length),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+            child: Row(
+              children: [
+                Icon(Icons.auto_awesome_outlined, size: 15, color: cs.primary),
+                const SizedBox(width: 6),
+                Text(
+                  title,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 82,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              itemCount: rotated.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, i) {
+                final term = rotated[i];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SearchScreen(initialQuery: term),
+                      ),
+                    );
+                  },
+                  child: Container(
+                    width: 168,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: cs.outline.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Icon(
+                          Icons.travel_explore_rounded,
+                          size: 18,
+                          color: cs.primary,
+                        ),
+                        Directionality(
+                          textDirection: detectTextDirection(term),
+                          child: Text(
+                            term,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GoldenLearnCard extends StatelessWidget {
+  final _GoldenCardData data;
+
+  const _GoldenLearnCard({required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor =
+        isDark ? const Color(0xFF2B2412) : const Color(0xFFFBF6E6);
+    final borderColor =
+        const Color(0xFFC5A03F).withValues(alpha: isDark ? 0.45 : 0.50);
+    final accentColor =
+        isDark ? const Color(0xFFE5C158) : const Color(0xFF8C6B14);
+    final titleDir = detectTextDirection(data.title);
+    final bodyDir = detectTextDirection(data.definition);
+
+    // Static card body — only keyword chips are tappable
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: borderColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.lightbulb_outline_rounded, size: 18, color: accentColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Directionality(
+                  textDirection: titleDir,
+                  child: Text(
+                    data.title,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: accentColor,
+                        ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Directionality(
+            textDirection: bodyDir,
+            child: Text(
+              data.definition,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    height: 1.55,
+                  ),
+            ),
+          ),
+          if (data.keywords.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 34,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: data.keywords.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, idx) {
+                  final kw = data.keywords[idx];
+                  return ActionChip(
+                    label: Text(
+                      kw,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: accentColor,
+                      ),
+                    ),
+                    backgroundColor: accentColor.withValues(alpha: 0.10),
+                    side: BorderSide(color: accentColor.withValues(alpha: 0.28)),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => SearchScreen(initialQuery: kw),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

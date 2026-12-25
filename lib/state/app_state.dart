@@ -206,7 +206,47 @@ class AppState extends ChangeNotifier {
       if (scoreB != scoreA) return scoreB.compareTo(scoreA);
       return b.createdAt.compareTo(a.createdAt);
     });
-    return visible;
+
+    // Interleave content types so the feed mixes articles, papers, books, and videos
+    final articles = <ContentItem>[];
+    final papers = <ContentItem>[];
+    final books = <ContentItem>[];
+    final videos = <ContentItem>[];
+    for (final item in visible) {
+      switch (item.type) {
+        case ContentType.article:
+          articles.add(item);
+          break;
+        case ContentType.research:
+          papers.add(item);
+          break;
+        case ContentType.book:
+          books.add(item);
+          break;
+        case ContentType.video:
+        case ContentType.short:
+          videos.add(item);
+          break;
+      }
+    }
+
+    final buckets = [articles, papers, books, videos]
+        .where((b) => b.isNotEmpty)
+        .toList();
+    final mixed = <ContentItem>[];
+    int idx = 0;
+    while (mixed.length < visible.length) {
+      bool added = false;
+      for (final bucket in buckets) {
+        if (idx < bucket.length) {
+          mixed.add(bucket[idx]);
+          added = true;
+        }
+      }
+      if (!added) break;
+      idx++;
+    }
+    return mixed;
   }
 
   void setTabIndex(int index) {

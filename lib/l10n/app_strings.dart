@@ -97,6 +97,24 @@ class AppStrings {
   String get networkQuotaError => isArabic
       ? 'تعذر الاتصال أو تم تجاوز الحصة. حاول لاحقاً.'
       : 'Network or quota error. Please try again later.';
+  String get share => isArabic ? 'مشاركة' : 'Share';
+  String get openInYouTube =>
+      isArabic ? 'فتح في يوتيوب' : 'Open in YouTube';
+  String get translate => isArabic ? 'ترجمة' : 'Translate';
+  String get showOriginal => isArabic ? 'النص الأصلي' : 'Original';
+  String get translating => isArabic ? 'جاري الترجمة...' : 'Translating...';
+  String referencesTitle(int count) =>
+      isArabic ? 'المصادر والمراجع ($count)' : 'References ($count)';
+  String get openInLavexa =>
+      isArabic ? 'فتح داخل LAVEXA' : 'Open in LAVEXA';
+  String get openInBrowser =>
+      isArabic ? 'فتح في المتصفح' : 'Open in Browser';
+  String get exploreMoreTopics =>
+      isArabic ? 'استكشف مواضيع مرتبطة' : 'Explore Related Topics';
+  String get jumpToPage => isArabic ? 'الانتقال لصفحة' : 'Jump to Page';
+  String get pageNumberHint => isArabic ? 'رقم الصفحة' : 'Page number';
+  String get go => isArabic ? 'انتقال' : 'Go';
+  String get close => isArabic ? 'إغلاق' : 'Close';
 
   // My Space Hub & Sub-screens
   String get savedTitle => isArabic ? 'المحفوظات' : 'Saved';
