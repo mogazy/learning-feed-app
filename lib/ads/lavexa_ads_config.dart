@@ -129,9 +129,9 @@ class _LavexaAdSlotState extends State<LavexaAdSlot> {
           },
           onAdFailedToLoad: (ad, error) {
             ad.dispose();
+            _bannerAd = null;
             if (mounted && _isLoaded) {
               setState(() {
-                _bannerAd = null;
                 _isLoaded = false;
               });
             }

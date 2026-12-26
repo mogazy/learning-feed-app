@@ -216,7 +216,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   List<(int index, String title, bool isSub)> _extractTocEntries(String markdown) {
-    final sections = markdown.split(RegExp(r'\n(?=## )'));
+    final sections = markdown.split(RegExp(r'\n(?=#{2,3} )'));
     final entries = <(int, String, bool)>[];
     for (int i = 0; i < sections.length; i++) {
       final trimmed = sections[i].trim();
@@ -449,9 +449,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
     );
 
-    final rawSections = markdownText.split(RegExp(r'\n(?=## )'));
+    final rawSections = markdownText.split(RegExp(r'\n(?=#{2,3} )'));
     final translatedSections = parallelTranslatedMarkdown != null
-        ? parallelTranslatedMarkdown.split(RegExp(r'\n(?=## )'))
+        ? parallelTranslatedMarkdown.split(RegExp(r'\n(?=#{2,3} )'))
         : const <String>[];
     final isParallel = parallelTranslatedMarkdown != null;
     final isWide = MediaQuery.of(context).size.width >= 600;
@@ -694,10 +694,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ),
         ),
       ),
-      body: ListView(
+      body: SingleChildScrollView(
         controller: _scrollController,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-        children: [
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           if (hasThumb) ...[
             GestureDetector(
               onTap: () => _openImageViewer(currentItem, gallery, 0),
@@ -1190,6 +1192,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       ),
                     ]
                   : _references.map((ref) {
+                      final rawTitle = ref.title.trim();
+                      final isRawUrl = rawTitle.startsWith('http://') ||
+                          rawTitle.startsWith('https://');
+                      final searchableTitle =
+                          (!isRawUrl && rawTitle.isNotEmpty) ? rawTitle : '';
                       return Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                         child: Column(
@@ -1211,11 +1218,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             Wrap(
                               spacing: 8,
                               children: [
-                                if (ref.doi != null || ref.title.isNotEmpty)
+                                if (searchableTitle.isNotEmpty)
                                   OutlinedButton.icon(
-                                    onPressed: () => _openSearchFor(
-                                      ref.doi ?? ref.title,
-                                    ),
+                                    onPressed: () =>
+                                        _openSearchFor(searchableTitle),
                                     icon: const Icon(
                                       Icons.travel_explore_rounded,
                                       size: 14,
@@ -1368,6 +1374,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           ],
           const SizedBox(height: 24),
         ],
+        ),
       ),
       bottomNavigationBar: Padding(
         padding: EdgeInsets.only(
