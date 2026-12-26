@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../ads/lavexa_ads_config.dart';
 import '../models/content_item.dart';
 import '../services/database_service.dart';
 import '../services/live_feed_service.dart';
@@ -135,9 +136,12 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.watch<AppState>().strings;
+    final appState = context.watch<AppState>();
+    final s = appState.strings;
     final cs = Theme.of(context).colorScheme;
     final filters = [s.all, s.research, s.articles, s.books, s.videos];
+    final totalResults = _localResults.length + _liveResults.length;
+    final midResultIndex = totalResults >= 2 ? totalResults ~/ 2 : -1;
 
     return Scaffold(
       appBar: AppBar(
@@ -202,12 +206,18 @@ class _SearchScreenState extends State<SearchScreen> {
                           ),
                     ),
                   ),
-                  ..._localResults.map(
-                    (item) => FeedCard(
-                      item: item,
-                      onTap: () => _openItem(item),
+                  for (var i = 0; i < _localResults.length; i++) ...[
+                    if (i == midResultIndex)
+                      LavexaAdSlot(
+                        key: const ValueKey('search-ad-mid'),
+                        placement: LavexaAdPlacement.searchInline,
+                        isArabic: appState.isArabic,
+                      ),
+                    FeedCard(
+                      item: _localResults[i],
+                      onTap: () => _openItem(_localResults[i]),
                     ),
-                  ),
+                  ],
                 ],
                 if (_loadingLive)
                   const Padding(
@@ -233,13 +243,25 @@ class _SearchScreenState extends State<SearchScreen> {
                           ),
                     ),
                   ),
-                  ..._liveResults.map(
-                    (item) => FeedCard(
-                      item: item,
-                      onTap: () => _openItem(item),
+                  for (var i = 0; i < _liveResults.length; i++) ...[
+                    if (_localResults.length + i == midResultIndex)
+                      LavexaAdSlot(
+                        key: const ValueKey('search-ad-mid'),
+                        placement: LavexaAdPlacement.searchInline,
+                        isArabic: appState.isArabic,
+                      ),
+                    FeedCard(
+                      item: _liveResults[i],
+                      onTap: () => _openItem(_liveResults[i]),
                     ),
-                  ),
+                  ],
                 ],
+                if (totalResults >= 1)
+                  LavexaAdSlot(
+                    key: const ValueKey('search-ad-end'),
+                    placement: LavexaAdPlacement.searchInline,
+                    isArabic: appState.isArabic,
+                  ),
                 if (!_loadingLive &&
                     _localResults.isEmpty &&
                     _liveResults.isEmpty &&

@@ -468,6 +468,7 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
               if (goldenData != null) _GoldenLearnCard(data: goldenData),
               if (showAd)
                 LavexaAdSlot(
+                  key: ValueKey('feed-ad-$index'),
                   placement: LavexaAdPlacement.feedInline,
                   isArabic: appState.isArabic,
                 ),

@@ -292,7 +292,7 @@ class FeedCard extends StatelessWidget {
                         )
                       else
                         const Spacer(),
-                      if (!item.type.isYouTube)
+                      if (!item.type.isYouTube && item.type != ContentType.book)
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           icon: Icon(

@@ -1,9 +1,11 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 /// Available non-intrusive ad placement slots in LAVEXA.
 enum LavexaAdPlacement {
   feedInline,
+  searchInline,
   readerFooter,
   videoFooter,
 }
@@ -12,23 +14,20 @@ enum LavexaAdPlacement {
 ///
 /// Edit only this file to:
 /// - Turn ads on/off globally ([adsEnabled]) or per placement
+/// - Switch between Google test IDs ([useTestIds]) and live AdMob IDs
 /// - Paste your live AdMob App IDs / Ad Unit IDs
-/// - Paste optional direct Google Ad / promotional links
-///
-/// By default, Google's official safe test AdMob IDs are configured and
-/// [adsEnabled] is `false`, so all ad slots collapse cleanly (`SizedBox.shrink`)
-/// with zero layout jump until you choose to enable them.
 class LavexaAdsConfig {
   LavexaAdsConfig._();
 
   /// Master switch for all ads across the app.
-  static const bool adsEnabled = false;
+  static const bool adsEnabled = true;
 
   /// Keep `true` while testing; switch to `false` after pasting live unit IDs.
   static const bool useTestIds = true;
 
   // --- Per-placement toggles ---
   static const bool showFeedBanner = true;
+  static const bool showSearchBanner = true;
   static const bool showReaderFooterBanner = true;
   static const bool showVideoFooterBanner = true;
 
@@ -47,15 +46,9 @@ class LavexaAdsConfig {
   static const String testBannerUnitId =
       'ca-app-pub-3940256099942544/6300978111';
   static const String feedBannerUnitId = '';
+  static const String searchBannerUnitId = '';
   static const String readerFooterUnitId = '';
   static const String videoFooterUnitId = '';
-
-  // --- Optional direct Google Ads / sponsored link URLs ---
-  static const String feedPromoUrl = '';
-  static const String readerPromoUrl = '';
-  static const String videoPromoUrl = '';
-  static const String promoLabelAr = 'إعلان';
-  static const String promoLabelEn = 'Ad';
 
   /// Returns the active AdMob unit ID for a given placement, or empty string.
   static String unitIdFor(LavexaAdPlacement placement) {
@@ -63,6 +56,8 @@ class LavexaAdsConfig {
     switch (placement) {
       case LavexaAdPlacement.feedInline:
         return feedBannerUnitId.trim();
+      case LavexaAdPlacement.searchInline:
+        return searchBannerUnitId.trim();
       case LavexaAdPlacement.readerFooter:
         return readerFooterUnitId.trim();
       case LavexaAdPlacement.videoFooter:
@@ -70,34 +65,23 @@ class LavexaAdsConfig {
     }
   }
 
-  /// Returns the optional direct promo link for a given placement.
-  static String promoUrlFor(LavexaAdPlacement placement) {
-    switch (placement) {
-      case LavexaAdPlacement.feedInline:
-        return feedPromoUrl.trim();
-      case LavexaAdPlacement.readerFooter:
-        return readerPromoUrl.trim();
-      case LavexaAdPlacement.videoFooter:
-        return videoPromoUrl.trim();
-    }
-  }
-
-  /// Returns whether a placement should currently reserve and render UI.
+  /// Returns whether a placement should currently load and render an ad.
   static bool isPlacementActive(LavexaAdPlacement placement) {
     if (!adsEnabled) return false;
     final toggleOn = switch (placement) {
       LavexaAdPlacement.feedInline => showFeedBanner,
+      LavexaAdPlacement.searchInline => showSearchBanner,
       LavexaAdPlacement.readerFooter => showReaderFooterBanner,
       LavexaAdPlacement.videoFooter => showVideoFooterBanner,
     };
     if (!toggleOn) return false;
-    return unitIdFor(placement).isNotEmpty || promoUrlFor(placement).isNotEmpty;
+    return unitIdFor(placement).isNotEmpty;
   }
 }
 
-/// Non-intrusive ad slot widget controlled solely by [LavexaAdsConfig].
-/// Collapses cleanly to [SizedBox.shrink] when disabled or unconfigured.
-class LavexaAdSlot extends StatelessWidget {
+/// Non-intrusive inline AdMob banner slot controlled solely by [LavexaAdsConfig].
+/// Collapses cleanly to [SizedBox.shrink] when disabled, unsupported, or not loaded.
+class LavexaAdSlot extends StatefulWidget {
   final LavexaAdPlacement placement;
   final bool isArabic;
 
@@ -108,77 +92,81 @@ class LavexaAdSlot extends StatelessWidget {
   });
 
   @override
+  State<LavexaAdSlot> createState() => _LavexaAdSlotState();
+}
+
+class _LavexaAdSlotState extends State<LavexaAdSlot> {
+  BannerAd? _bannerAd;
+  bool _isLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadBanner();
+  }
+
+  void _loadBanner() {
+    if (!LavexaAdsConfig.isPlacementActive(widget.placement)) return;
+    if (!(Platform.isAndroid || Platform.isIOS)) return;
+    final unitId = LavexaAdsConfig.unitIdFor(widget.placement);
+    if (unitId.isEmpty) return;
+
+    try {
+      final banner = BannerAd(
+        adUnitId: unitId,
+        size: AdSize.banner,
+        request: const AdRequest(),
+        listener: BannerAdListener(
+          onAdLoaded: (ad) {
+            if (!mounted) {
+              ad.dispose();
+              return;
+            }
+            setState(() {
+              _bannerAd = ad as BannerAd;
+              _isLoaded = true;
+            });
+          },
+          onAdFailedToLoad: (ad, error) {
+            ad.dispose();
+            if (mounted && _isLoaded) {
+              setState(() {
+                _bannerAd = null;
+                _isLoaded = false;
+              });
+            }
+          },
+        ),
+      );
+      _bannerAd = banner;
+      banner.load();
+    } catch (_) {
+      _bannerAd?.dispose();
+      _bannerAd = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _bannerAd?.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!LavexaAdsConfig.isPlacementActive(placement)) {
+    if (!LavexaAdsConfig.isPlacementActive(widget.placement) ||
+        !_isLoaded ||
+        _bannerAd == null) {
       return const SizedBox.shrink();
     }
 
-    final cs = Theme.of(context).colorScheme;
-    final unitId = LavexaAdsConfig.unitIdFor(placement);
-    final promoUrl = LavexaAdsConfig.promoUrlFor(placement);
-    final label =
-        isArabic ? LavexaAdsConfig.promoLabelAr : LavexaAdsConfig.promoLabelEn;
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: promoUrl.isEmpty
-            ? null
-            : () async {
-                final uri = Uri.tryParse(promoUrl);
-                if (uri != null) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
-              },
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: cs.outline.withValues(alpha: 0.35),
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: cs.onSurfaceVariant.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  label,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: cs.onSurfaceVariant,
-                      ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  LavexaAdsConfig.useTestIds
-                      ? 'Test Ad Slot ($unitId)'
-                      : (promoUrl.isNotEmpty ? promoUrl : unitId),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                ),
-              ),
-              if (promoUrl.isNotEmpty)
-                Icon(
-                  Icons.open_in_new_rounded,
-                  size: 16,
-                  color: cs.onSurfaceVariant,
-                ),
-            ],
-          ),
+      child: Center(
+        child: SizedBox(
+          width: _bannerAd!.size.width.toDouble(),
+          height: _bannerAd!.size.height.toDouble(),
+          child: AdWidget(ad: _bannerAd!),
         ),
       ),
     );

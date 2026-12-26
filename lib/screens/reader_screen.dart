@@ -11,7 +11,6 @@ import '../services/live_feed_service.dart';
 import '../state/app_state.dart';
 import '../utils/text_direction_helper.dart';
 import 'image_viewer_screen.dart';
-import 'pdf_viewer_screen.dart';
 import 'search_screen.dart';
 
 class ReaderScreen extends StatefulWidget {
@@ -801,30 +800,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   active: currentItem.isSaved,
                   onTap: () => appState.toggleSave(currentItem),
                 ),
-                _ActionBarButton(
-                  icon: currentItem.isDownloaded
-                      ? Icons.download_done_rounded
-                      : Icons.download_outlined,
-                  label: s.download,
-                  active: currentItem.isDownloaded,
-                  onTap: () async {
-                    await appState.toggleDownload(currentItem);
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          currentItem.isDownloaded
-                              ? (appState.isArabic
-                                  ? 'تمت الإزالة من التنزيلات'
-                                  : 'Removed from downloads')
-                              : (appState.isArabic
-                                  ? 'تم التنزيل للقراءة دون اتصال'
-                                  : 'Downloaded for offline reading'),
+                if (currentItem.type != ContentType.book)
+                  _ActionBarButton(
+                    icon: currentItem.isDownloaded
+                        ? Icons.download_done_rounded
+                        : Icons.download_outlined,
+                    label: s.download,
+                    active: currentItem.isDownloaded,
+                    onTap: () async {
+                      await appState.toggleDownload(currentItem);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            currentItem.isDownloaded
+                                ? (appState.isArabic
+                                    ? 'تمت الإزالة من التنزيلات'
+                                    : 'Removed from downloads')
+                                : (appState.isArabic
+                                    ? 'تم التنزيل للقراءة دون اتصال'
+                                    : 'Downloaded for offline reading'),
+                          ),
                         ),
-                      ),
-                    );
-                  },
-                ),
+                      );
+                    },
+                  ),
                 _ActionBarButton(
                   icon: currentItem.isLiked
                       ? Icons.favorite
@@ -1129,16 +1129,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: FilledButton.tonalIcon(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PdfViewerScreen(
-                            title: currentItem.title,
-                            pdfUrl: currentItem.pdfUrl!,
-                            sourceUrl: currentItem.url,
-                          ),
-                        ),
-                      );
+                    onPressed: () async {
+                      final pdf = currentItem.pdfUrl!;
+                      final target = pdf.contains('archive.org')
+                          ? currentItem.url
+                          : pdf;
+                      final uri = Uri.tryParse(target);
+                      if (uri != null) {
+                        await launchUrl(
+                          uri,
+                          mode: LaunchMode.externalApplication,
+                        );
+                      }
                     },
                     icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                     label: Text(s.openPdf),
