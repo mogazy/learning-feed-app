@@ -44,8 +44,15 @@ class AppState extends ChangeNotifier {
   int _currentTabIndex = 0;
   int get currentTabIndex => _currentTabIndex;
 
+  SharedPreferences? _prefs;
+  Future<SharedPreferences> _getPrefs() async =>
+      _prefs ??= await SharedPreferences.getInstance();
+
   List<ContentItem> _items = [];
   List<ContentItem> get items => _items;
+
+  List<ContentItem> _recommendedFeed = [];
+  List<ContentItem> get recommendedFeed => _recommendedFeed;
 
   List<KeywordItem> _keywords = [];
   List<KeywordItem> get keywords => _keywords;
@@ -76,7 +83,7 @@ class AppState extends ChangeNotifier {
       _items.where((e) => e.isViewed).toList();
 
   Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _getPrefs();
     _onboardingComplete = prefs.getBool('onboarding_complete') ?? false;
     _isArabic = prefs.getBool('is_arabic') ?? true;
     final themeIdx = prefs.getInt('theme_mode') ?? 0;
@@ -88,16 +95,16 @@ class AppState extends ChangeNotifier {
     final providerIdx = prefs.getInt('active_ai_provider') ?? 0;
     _activeProvider = AiProvider.values[providerIdx.clamp(0, 2)];
 
-    await _db.clearOldHistory(_historyAutoClearDays);
     await refreshData();
 
     _initialized = true;
     notifyListeners();
 
-    await checkConnectivity();
-    if (_onboardingComplete) {
-      await _autoRefreshIfStale(prefs);
-    }
+    await Future.wait([
+      _db.clearOldHistory(_historyAutoClearDays),
+      checkConnectivity(),
+      if (_onboardingComplete) _autoRefreshIfStale(prefs),
+    ]);
   }
 
   Future<void> checkConnectivity() async {
@@ -126,6 +133,7 @@ class AppState extends ChangeNotifier {
   Future<void> refreshData() async {
     _items = await _db.getAllItems();
     _keywords = await _db.getAllKeywords();
+    _recommendedFeed = _computeRecommendedFeed();
     notifyListeners();
   }
 
@@ -181,7 +189,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  List<ContentItem> get recommendedFeed {
+  List<ContentItem> _computeRecommendedFeed() {
     final mutedTerms = _keywords
         .where((k) => k.muted)
         .map((k) => k.term.toLowerCase())
@@ -194,15 +202,18 @@ class AppState extends ChangeNotifier {
       return !item.keywords.any((t) => mutedTerms.contains(t.toLowerCase()));
     }).toList();
 
+    final scores = <String, double>{};
+    for (final item in visible) {
+      double score = 0;
+      for (final k in item.keywords) {
+        score += weightMap[k.toLowerCase()] ?? 1.0;
+      }
+      scores[item.id] = score;
+    }
+
     visible.sort((a, b) {
-      double scoreA = 0;
-      for (final k in a.keywords) {
-        scoreA += weightMap[k.toLowerCase()] ?? 1.0;
-      }
-      double scoreB = 0;
-      for (final k in b.keywords) {
-        scoreB += weightMap[k.toLowerCase()] ?? 1.0;
-      }
+      final scoreA = scores[a.id] ?? 0;
+      final scoreB = scores[b.id] ?? 0;
       if (scoreB != scoreA) return scoreB.compareTo(scoreA);
       return b.createdAt.compareTo(a.createdAt);
     });
@@ -250,6 +261,7 @@ class AppState extends ChangeNotifier {
   }
 
   void setTabIndex(int index) {
+    if (_currentTabIndex == index) return;
     _currentTabIndex = index;
     notifyListeners();
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../ads/lavexa_ads_config.dart';
+import '../l10n/app_strings.dart';
 import '../models/content_item.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -20,6 +21,12 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
+  static const List<Widget> _pages = [
+    _HomeFeedView(),
+    CategoriesScreen(),
+    MySpaceScreen(),
+  ];
+
   @override
   void initState() {
     super.initState();
@@ -41,16 +48,24 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final s = appState.strings;
+    final shellState = context.select<
+        AppState,
+        ({
+          bool isArabic,
+          AppThemeMode themeMode,
+          bool isOffline,
+          int currentTabIndex,
+        })>(
+      (s) => (
+        isArabic: s.isArabic,
+        themeMode: s.themeMode,
+        isOffline: s.isOffline,
+        currentTabIndex: s.currentTabIndex,
+      ),
+    );
+    final s = AppStrings(shellState.isArabic);
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    final pages = [
-      const _HomeFeedView(),
-      const CategoriesScreen(),
-      const MySpaceScreen(),
-    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -80,14 +95,14 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           ),
           IconButton(
             icon: Icon(
-              appState.themeMode == AppThemeMode.dark
+              shellState.themeMode == AppThemeMode.dark
                   ? Icons.dark_mode_outlined
-                  : appState.themeMode == AppThemeMode.sepia
+                  : shellState.themeMode == AppThemeMode.sepia
                       ? Icons.menu_book_outlined
                       : Icons.light_mode_outlined,
             ),
             tooltip: s.theme,
-            onPressed: () => appState.cycleTheme(),
+            onPressed: () => context.read<AppState>().cycleTheme(),
           ),
           const SizedBox(width: 4),
         ],
@@ -97,7 +112,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           AnimatedSize(
             duration: const Duration(milliseconds: 220),
             curve: Curves.easeOut,
-            child: appState.isOffline
+            child: shellState.isOffline
                 ? Container(
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
@@ -126,7 +141,9 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
                           ),
                         ),
                         InkWell(
-                          onTap: () => appState.fetchLiveFeed(refresh: true),
+                          onTap: () => context
+                              .read<AppState>()
+                              .fetchLiveFeed(refresh: true),
                           borderRadius: BorderRadius.circular(6),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
@@ -152,15 +169,15 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           ),
           Expanded(
             child: IndexedStack(
-              index: appState.currentTabIndex,
-              children: pages,
+              index: shellState.currentTabIndex,
+              children: _pages,
             ),
           ),
         ],
       ),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: appState.currentTabIndex,
-        onDestinationSelected: appState.setTabIndex,
+        selectedIndex: shellState.currentTabIndex,
+        onDestinationSelected: context.read<AppState>().setTabIndex,
         destinations: [
           NavigationDestination(
             icon: const Icon(Icons.home_outlined),
@@ -216,7 +233,10 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
     if (!_scrollController.hasClients) return;
     final pos = _scrollController.position;
     if (pos.pixels >= pos.maxScrollExtent - 250) {
-      context.read<AppState>().fetchLiveFeed(loadMore: true);
+      final state = context.read<AppState>();
+      if (!state.loadingMore && !state.feedLoading) {
+        state.fetchLiveFeed(loadMore: true);
+      }
     }
   }
 
@@ -303,6 +323,9 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
       definition: definition,
       keywords: chips,
     );
+    if (_goldenCache.length >= 60) {
+      _goldenCache.clear();
+    }
     _goldenCache[cacheKey] = data;
     return data;
   }

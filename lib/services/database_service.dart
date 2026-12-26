@@ -21,7 +21,7 @@ class DatabaseService {
 
     return openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE content_items (
@@ -49,6 +49,13 @@ class DatabaseService {
           )
         ''');
 
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_content_items_url ON content_items(url)',
+        );
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_content_items_created_at ON content_items(created_at)',
+        );
+
         await db.execute('''
           CREATE TABLE keywords (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -73,6 +80,14 @@ class DatabaseService {
         }
         if (oldVersion < 4) {
           await db.execute('ALTER TABLE content_items ADD COLUMN pdf_url TEXT');
+        }
+        if (oldVersion < 5) {
+          await db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_content_items_url ON content_items(url)',
+          );
+          await db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_content_items_created_at ON content_items(created_at)',
+          );
         }
       },
     );
@@ -137,43 +152,46 @@ class DatabaseService {
   Future<void> cacheLiveItems(List<ContentItem> incoming) async {
     if (incoming.isEmpty) return;
     final db = await database;
-    for (final item in incoming) {
-      final existingRows = await db.query(
-        'content_items',
-        where: 'id = ? OR url = ?',
-        whereArgs: [item.id, item.url],
-        limit: 1,
-      );
-      if (existingRows.isNotEmpty) {
-        final existing = ContentItem.fromMap(existingRows.first);
-        final merged = item.copyWith(
-          id: existing.id,
-          isSaved: existing.isSaved,
-          isDownloaded: existing.isDownloaded,
-          isLiked: existing.isLiked,
-          isViewed: existing.isViewed,
-          viewedAt: existing.viewedAt,
-          notes: existing.notes,
-          aiSummary: existing.aiSummary,
-          aiExplanation: existing.aiExplanation,
-          contentText: (existing.contentText != null &&
-                  existing.contentText!.length > (item.contentText?.length ?? 0))
-              ? existing.contentText
-              : item.contentText,
-        );
-        await db.insert(
+    await db.transaction((txn) async {
+      for (final item in incoming) {
+        final existingRows = await txn.query(
           'content_items',
-          merged.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.replace,
+          where: 'id = ? OR url = ?',
+          whereArgs: [item.id, item.url],
+          limit: 1,
         );
-      } else {
-        await db.insert(
-          'content_items',
-          item.toMap(),
-          conflictAlgorithm: ConflictAlgorithm.ignore,
-        );
+        if (existingRows.isNotEmpty) {
+          final existing = ContentItem.fromMap(existingRows.first);
+          final merged = item.copyWith(
+            id: existing.id,
+            isSaved: existing.isSaved,
+            isDownloaded: existing.isDownloaded,
+            isLiked: existing.isLiked,
+            isViewed: existing.isViewed,
+            viewedAt: existing.viewedAt,
+            notes: existing.notes,
+            aiSummary: existing.aiSummary,
+            aiExplanation: existing.aiExplanation,
+            contentText: (existing.contentText != null &&
+                    existing.contentText!.length >
+                        (item.contentText?.length ?? 0))
+                ? existing.contentText
+                : item.contentText,
+          );
+          await txn.insert(
+            'content_items',
+            merged.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        } else {
+          await txn.insert(
+            'content_items',
+            item.toMap(),
+            conflictAlgorithm: ConflictAlgorithm.ignore,
+          );
+        }
       }
-    }
+    });
   }
 
   /// Clears unpinned/non-user-saved feed cache when interests change so fresh items take over.

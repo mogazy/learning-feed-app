@@ -1,26 +1,24 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'database_service.dart';
 
 class BackupService {
-  Future<String> exportToJsonFile() async {
+  Future<String?> exportToJsonFile() async {
     final data = await DatabaseService.instance.exportBackupJson();
     final jsonStr = const JsonEncoder.withIndent('  ').convert(data);
-    final dir = await getTemporaryDirectory();
     final timestamp = DateTime.now().toIso8601String().replaceAll(':', '-');
-    final file = File('${dir.path}/lavexa_backup_$timestamp.json');
-    await file.writeAsString(jsonStr, flush: true);
+    final fileName = 'lavexa_backup_$timestamp.json';
+    final bytes = Uint8List.fromList(utf8.encode(jsonStr));
 
-    await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path)],
-        subject: 'LAVEXA Backup',
-      ),
+    final savedUri = await FilePicker.saveFile(
+      dialogTitle: 'LAVEXA Backup',
+      fileName: fileName,
+      mimeType: 'application/json',
+      bytes: bytes,
     );
-    return file.path;
+    return savedUri?.toString();
   }
 
   Future<bool> importFromJsonFile() async {

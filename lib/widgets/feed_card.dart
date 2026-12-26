@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../l10n/app_strings.dart';
 import '../models/content_item.dart';
 import '../state/app_state.dart';
 import '../utils/text_direction_helper.dart';
@@ -18,8 +19,8 @@ class FeedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final s = appState.strings;
+    final isArabic = context.select<AppState, bool>((s) => s.isArabic);
+    final s = AppStrings(isArabic);
     final cs = Theme.of(context).colorScheme;
     final titleDir = detectTextDirection(item.title);
     final (typeLabel, badgeColor) = _typeMeta(item.type, s, cs);
@@ -52,6 +53,7 @@ class FeedCard extends StatelessWidget {
                     child: Image.network(
                       item.thumbnailUrl!,
                       fit: BoxFit.cover,
+                      cacheHeight: 495,
                       errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),
                   ),
@@ -304,17 +306,17 @@ class FeedCard extends StatelessWidget {
                           ),
                           tooltip: s.download,
                           onPressed: () async {
-                            await appState.toggleDownload(item);
+                            await context.read<AppState>().toggleDownload(item);
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).clearSnackBars();
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
                                 content: Text(
                                   item.isDownloaded
-                                      ? (appState.isArabic
+                                      ? (isArabic
                                           ? 'تمت الإزالة من التنزيلات'
                                           : 'Removed from downloads')
-                                      : (appState.isArabic
+                                      : (isArabic
                                           ? 'تم التنزيل للقراءة دون اتصال'
                                           : 'Downloaded for offline reading'),
                                 ),
@@ -352,23 +354,24 @@ class FeedCard extends StatelessWidget {
                         ),
                         tooltip: s.like,
                         onPressed: () async {
-                          await appState.toggleLike(item);
+                          final state = context.read<AppState>();
+                          await state.toggleLike(item);
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).clearSnackBars();
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
                                 item.isLiked
-                                    ? (appState.isArabic
+                                    ? (isArabic
                                         ? 'تم إلغاء الإعجاب'
                                         : 'Like removed')
-                                    : (appState.isArabic
+                                    : (isArabic
                                         ? 'تم الإعجاب وتعزيز الاهتمامات'
                                         : 'Liked & boosted interests'),
                               ),
                               action: SnackBarAction(
                                 label: s.undo,
-                                onPressed: () => appState.toggleLike(
+                                onPressed: () => state.toggleLike(
                                   item.copyWith(isLiked: !item.isLiked),
                                 ),
                               ),
@@ -387,23 +390,24 @@ class FeedCard extends StatelessWidget {
                         ),
                         tooltip: s.save,
                         onPressed: () async {
-                          await appState.toggleSave(item);
+                          final state = context.read<AppState>();
+                          await state.toggleSave(item);
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).clearSnackBars();
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
                                 item.isSaved
-                                    ? (appState.isArabic
+                                    ? (isArabic
                                         ? 'تمت الإزالة من المحفوظات'
                                         : 'Removed from saved')
-                                    : (appState.isArabic
+                                    : (isArabic
                                         ? 'تم الحفظ في المحفوظات'
                                         : 'Saved'),
                               ),
                               action: SnackBarAction(
                                 label: s.undo,
-                                onPressed: () => appState.toggleSave(
+                                onPressed: () => state.toggleSave(
                                   item.copyWith(isSaved: !item.isSaved),
                                 ),
                               ),

@@ -20,30 +20,48 @@ class LavexaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
+    final config = context.select<
+        AppState,
+        ({
+          bool initialized,
+          bool onboardingComplete,
+          AppThemeMode themeMode,
+          AppFontPair fontPair,
+          bool isArabic,
+          double textScale,
+        })>(
+      (s) => (
+        initialized: s.initialized,
+        onboardingComplete: s.onboardingComplete,
+        themeMode: s.themeMode,
+        fontPair: s.fontPair,
+        isArabic: s.isArabic,
+        textScale: s.textScale,
+      ),
+    );
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'LAVEXA',
       theme: AppTheme.buildTheme(
-        mode: appState.themeMode,
-        fontPair: appState.fontPair,
-        isArabic: appState.isArabic,
+        mode: config.themeMode,
+        fontPair: config.fontPair,
+        isArabic: config.isArabic,
       ),
       builder: (context, child) {
         final mq = MediaQuery.of(context);
         return MediaQuery(
-          data: mq.copyWith(textScaler: TextScaler.linear(appState.textScale)),
+          data: mq.copyWith(textScaler: TextScaler.linear(config.textScale)),
           child: Directionality(
             textDirection:
-                appState.isArabic ? TextDirection.rtl : TextDirection.ltr,
+                config.isArabic ? TextDirection.rtl : TextDirection.ltr,
             child: child ?? const SizedBox.shrink(),
           ),
         );
       },
-      home: !appState.initialized
+      home: !config.initialized
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))
-          : appState.onboardingComplete
+          : config.onboardingComplete
               ? const MainShell()
               : const OnboardingScreen(),
     );
