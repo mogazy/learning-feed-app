@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:youtube_player_flutter/youtube_player_flutter.dart';
+import '../ads/lavexa_ads_config.dart';
 import '../models/content_item.dart';
 import '../state/app_state.dart';
 import '../utils/text_direction_helper.dart';
@@ -87,6 +88,11 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     final description =
         _cleanDescription(currentItem.contentText, currentItem.title);
 
+    final suggestedVideos = appState.items
+        .where((i) => i.type.isYouTube && i.id != currentItem.id)
+        .take(5)
+        .toList();
+
     return Scaffold(
       appBar: AppBar(
         title: Text(
@@ -129,7 +135,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               child: const Icon(Icons.play_disabled, size: 48),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -245,6 +251,128 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               ],
             ),
           ),
+          if (suggestedVideos.isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                s.suggestedVideos,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+            SizedBox(
+              height: 82,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                itemCount: suggestedVideos.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, idx) {
+                  final vid = suggestedVideos[idx];
+                  final titleDir = detectTextDirection(vid.title);
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => VideoPlayerScreen(item: vid),
+                        ),
+                      );
+                    },
+                    child: Container(
+                      width: 248,
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest.withValues(alpha: 0.42),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: cs.outline.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      // Title wider on the left, small thumbnail on the right
+                      child: Row(
+                        textDirection: TextDirection.ltr,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: titleDir == TextDirection.rtl
+                                  ? CrossAxisAlignment.end
+                                  : CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Directionality(
+                                  textDirection: titleDir,
+                                  child: Text(
+                                    vid.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.3,
+                                        ),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  vid.sourceName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(
+                                        color: cs.onSurfaceVariant,
+                                        fontSize: 10.5,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(7),
+                            child: SizedBox(
+                              width: 78,
+                              height: 54,
+                              child: (vid.thumbnailUrl != null &&
+                                      vid.thumbnailUrl!.isNotEmpty)
+                                  ? Image.network(
+                                      vid.thumbnailUrl!,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => Container(
+                                        color: cs.surfaceContainerHighest,
+                                        child: Icon(
+                                          Icons.play_arrow_rounded,
+                                          color: cs.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    )
+                                  : Container(
+                                      color: cs.surfaceContainerHighest,
+                                      child: Icon(
+                                        Icons.play_arrow_rounded,
+                                        color: cs.onSurfaceVariant,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+          LavexaAdSlot(
+            placement: LavexaAdPlacement.videoFooter,
+            isArabic: appState.isArabic,
+          ),
+          const SizedBox(height: 16),
         ],
       ),
     );

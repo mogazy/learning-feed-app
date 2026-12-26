@@ -138,6 +138,28 @@ class MySpaceScreen extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 28),
+        Column(
+          children: [
+            Text(
+              'من تطوير Lavender Supply',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'محمد فاضل العباسي',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant.withValues(alpha: 0.85),
+                  ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
       ],
     );
   }

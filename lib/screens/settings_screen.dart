@@ -194,6 +194,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           )),
+                  const SizedBox(height: 6),
+                  Text(
+                    s.englishInterestsNote,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
                   const SizedBox(height: 10),
                   Row(
                     children: [

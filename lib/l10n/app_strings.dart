@@ -103,6 +103,17 @@ class AppStrings {
   String get translate => isArabic ? 'ترجمة' : 'Translate';
   String get showOriginal => isArabic ? 'النص الأصلي' : 'Original';
   String get translating => isArabic ? 'جاري الترجمة...' : 'Translating...';
+  String get parallelTranslation =>
+      isArabic ? 'ترجمة متوازية' : 'Parallel Translation';
+  String get tableOfContents =>
+      isArabic ? 'جدول المحتويات' : 'Table of Contents';
+  String get suggestedVideos =>
+      isArabic ? 'فيديوهات مقترحة' : 'Suggested Videos';
+  String get englishInterestsNote => isArabic
+      ? 'يفضل أن تكتب الاهتمامات باللغة الإنجليزية'
+      : 'It is preferred to write interests in English';
+  String get welcomeToLavexa =>
+      isArabic ? 'مرحباً بك في LAVEXA' : 'Welcome to LAVEXA';
   String referencesTitle(int count) =>
       isArabic ? 'المصادر والمراجع ($count)' : 'References ($count)';
   String get openInLavexa =>

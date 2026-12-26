@@ -4,6 +4,7 @@ import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../ads/lavexa_ads_config.dart';
 import '../models/ai_models.dart';
 import '../models/content_item.dart';
 import '../services/live_feed_service.dart';
@@ -59,8 +60,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   // Non-AI translation state
   bool _translating = false;
   bool _showTranslated = false;
+  bool _parallelMode = false;
   String? _translatedTitle;
   String? _translatedBody;
+  final Map<int, GlobalKey> _sectionKeys = {};
 
   @override
   void initState() {
@@ -179,6 +182,71 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _scrollController.jumpTo(offset.clamp(0.0, max));
       }
     });
+  }
+
+  Future<void> _toggleParallelTranslation(
+    ContentItem currentItem,
+    String originalBody,
+  ) async {
+    if (_translating) return;
+    final savedOffset =
+        _scrollController.hasClients ? _scrollController.offset : 0.0;
+
+    if (_parallelMode) {
+      setState(() => _parallelMode = false);
+      _restoreScroll(savedOffset);
+      return;
+    }
+
+    if (_translatedBody != null) {
+      setState(() {
+        _parallelMode = true;
+        _showTranslated = false;
+      });
+      _restoreScroll(savedOffset);
+      return;
+    }
+
+    await _toggleNonAiTranslation(currentItem, originalBody);
+    if (!mounted || _translatedBody == null) return;
+    setState(() {
+      _parallelMode = true;
+      _showTranslated = false;
+    });
+    _restoreScroll(savedOffset);
+  }
+
+  List<(int index, String title, bool isSub)> _extractTocEntries(String markdown) {
+    final sections = markdown.split(RegExp(r'\n(?=## )'));
+    final entries = <(int, String, bool)>[];
+    for (int i = 0; i < sections.length; i++) {
+      final trimmed = sections[i].trim();
+      if (trimmed.isEmpty) continue;
+      final firstLine = trimmed.split('\n').first.trim();
+      if (firstLine.startsWith('### ')) {
+        entries.add((i, firstLine.substring(4).trim(), true));
+      } else if (firstLine.startsWith('## ')) {
+        entries.add((i, firstLine.substring(3).trim(), false));
+      }
+    }
+    return entries;
+  }
+
+  GlobalKey _keyForSection(int index) {
+    return _sectionKeys.putIfAbsent(index, () => GlobalKey());
+  }
+
+  void _scrollToSection(int index) {
+    final key = _sectionKeys[index];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignment: 0.06,
+      );
+    }
   }
 
   Future<void> _lookupDoi(ContentItem currentItem) async {
@@ -356,8 +424,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     TextDirection dir,
     ContentItem currentItem,
     List<ViewerImage> gallery,
-    int inlineStartIndex,
-  ) {
+    int inlineStartIndex, {
+    String? parallelTranslatedMarkdown,
+  }) {
+    final cs = Theme.of(context).colorScheme;
     final mdStyle = MarkdownStyleSheet.fromTheme(Theme.of(context)).copyWith(
       p: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.65),
       h2: Theme.of(context).textTheme.titleLarge?.copyWith(
@@ -369,52 +439,103 @@ class _ReaderScreenState extends State<ReaderScreen> {
             height: 1.4,
           ),
       blockquoteDecoration: BoxDecoration(
-        color: Theme.of(context)
-            .colorScheme
-            .surfaceContainerHighest
-            .withValues(alpha: 0.45),
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(8),
         border: BorderDirectional(
           start: BorderSide(
-            color: Theme.of(context).colorScheme.primary,
+            color: cs.primary,
             width: 3,
           ),
         ),
       ),
     );
 
-    if (_inlineImages.isEmpty) {
-      return [
-        Directionality(
-          textDirection: dir,
-          child: MarkdownBody(
-            data: markdownText,
-            selectable: true,
-            styleSheet: mdStyle,
-          ),
-        ),
-      ];
-    }
-
-    // Split by top-level sections (`\n## `) and interleave inline images cleanly
     final rawSections = markdownText.split(RegExp(r'\n(?=## )'));
+    final translatedSections = parallelTranslatedMarkdown != null
+        ? parallelTranslatedMarkdown.split(RegExp(r'\n(?=## )'))
+        : const <String>[];
+    final isParallel = parallelTranslatedMarkdown != null;
+    final isWide = MediaQuery.of(context).size.width >= 600;
+
     final widgets = <Widget>[];
     int imgCursor = 0;
 
-    for (int i = 0; i < rawSections.length; i++) {
-      final section = rawSections[i].trim();
-      if (section.isEmpty) continue;
-      widgets.add(
-        Directionality(
-          textDirection: dir,
+    Widget renderSection(int i, String section) {
+      final originalWidget = Directionality(
+        textDirection: dir,
+        child: MarkdownBody(
+          data: section,
+          selectable: true,
+          styleSheet: mdStyle,
+        ),
+      );
+
+      if (!isParallel || i >= translatedSections.length) {
+        return Container(
+          key: _keyForSection(i),
+          child: originalWidget,
+        );
+      }
+
+      final transSection = translatedSections[i].trim();
+      if (transSection.isEmpty) {
+        return Container(
+          key: _keyForSection(i),
+          child: originalWidget,
+        );
+      }
+
+      final transDir = detectTextDirection(transSection);
+      final transBox = Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: cs.primary.withValues(alpha: 0.045),
+          borderRadius: BorderRadius.circular(8),
+          border: BorderDirectional(
+            start: BorderSide(
+              color: cs.primary.withValues(alpha: 0.45),
+              width: 3,
+            ),
+          ),
+        ),
+        child: Directionality(
+          textDirection: transDir,
           child: MarkdownBody(
-            data: section,
+            data: transSection,
             selectable: true,
             styleSheet: mdStyle,
           ),
         ),
       );
-      if (imgCursor < _inlineImages.length && (i % 2 == 0 || i == rawSections.length - 1)) {
+
+      return Container(
+        key: _keyForSection(i),
+        child: isWide
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: originalWidget),
+                  const SizedBox(width: 14),
+                  Expanded(child: transBox),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  originalWidget,
+                  const SizedBox(height: 10),
+                  transBox,
+                ],
+              ),
+      );
+    }
+
+    for (int i = 0; i < rawSections.length; i++) {
+      final section = rawSections[i].trim();
+      if (section.isEmpty) continue;
+      widgets.add(renderSection(i, section));
+      if (imgCursor < _inlineImages.length &&
+          (i % 2 == 0 || i == rawSections.length - 1)) {
         final imgUrl = _inlineImages[imgCursor];
         final galleryIdx = inlineStartIndex + imgCursor;
         imgCursor++;
@@ -862,22 +983,129 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
           ],
 
-          const SizedBox(height: 22),
+          const SizedBox(height: 18),
           const Divider(),
           if (_fullArticleLoading)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
               child: LinearProgressIndicator(minHeight: 2),
             ),
+          const SizedBox(height: 8),
+
+          // Compact parallel translation toggle + collapsible TOC (keeps AppBar clean)
+          Builder(
+            builder: (context) {
+              final tocEntries = _extractTocEntries(
+                _parallelMode ? originalBody : displayBody,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      FilterChip(
+                        avatar: Icon(
+                          Icons.view_column_outlined,
+                          size: 16,
+                          color: _parallelMode ? cs.primary : cs.onSurfaceVariant,
+                        ),
+                        label: Text(
+                          s.parallelTranslation,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        selected: _parallelMode,
+                        visualDensity: VisualDensity.compact,
+                        onSelected: _translating
+                            ? null
+                            : (_) => _toggleParallelTranslation(
+                                  currentItem,
+                                  originalBody,
+                                ),
+                      ),
+                    ],
+                  ),
+                  if (tocEntries.length >= 2) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: cs.outline.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: ExpansionTile(
+                        initiallyExpanded: false,
+                        tilePadding:
+                            const EdgeInsets.symmetric(horizontal: 14),
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        leading: Icon(
+                          Icons.format_list_bulleted_rounded,
+                          size: 18,
+                          color: cs.primary,
+                        ),
+                        title: Text(
+                          s.tableOfContents,
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelLarge
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        children: tocEntries.map((entry) {
+                          return InkWell(
+                            onTap: () => _scrollToSection(entry.$1),
+                            child: Padding(
+                              padding: EdgeInsetsDirectional.fromSTEB(
+                                entry.$3 ? 32 : 16,
+                                8,
+                                16,
+                                8,
+                              ),
+                              child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(
+                                  entry.$2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: entry.$3
+                                            ? cs.onSurfaceVariant
+                                            : cs.onSurface,
+                                        fontWeight: entry.$3
+                                            ? FontWeight.w500
+                                            : FontWeight.w600,
+                                      ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
           const SizedBox(height: 16),
 
           ..._buildInterleavedBody(
             context,
-            displayBody,
-            bodyDir,
+            _parallelMode ? originalBody : displayBody,
+            _parallelMode ? detectTextDirection(originalBody) : bodyDir,
             currentItem,
             gallery,
             hasThumb ? 1 : 0,
+            parallelTranslatedMarkdown:
+                (_parallelMode && _translatedBody != null)
+                    ? _translatedBody
+                    : null,
           ),
 
           const SizedBox(height: 24),
@@ -1029,6 +1257,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       );
                     }).toList(),
             ),
+          ),
+
+          LavexaAdSlot(
+            placement: LavexaAdPlacement.readerFooter,
+            isArabic: appState.isArabic,
           ),
 
           if (_chatMessages.isNotEmpty) ...[

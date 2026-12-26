@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../ads/lavexa_ads_config.dart';
 import '../models/content_item.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -226,11 +227,34 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
     super.dispose();
   }
 
-  _GoldenCardData? _getOrBuildGolden(List<ContentItem> wikiItems, int slot) {
+  String _extractEnglishTopic(ContentItem wiki, String rawLines) {
+    if (wiki.id.startsWith('wiki-en-')) return wiki.title.trim();
+    for (final kw in wiki.keywords) {
+      final clean = kw.trim();
+      if (clean.isNotEmpty && RegExp(r'[A-Za-z]').hasMatch(clean)) {
+        return clean;
+      }
+    }
+    final match = RegExp(
+      r'\((?:بالإنجليزية:\s*)?([A-Za-z][A-Za-z0-9\s\-]+)\)',
+    ).firstMatch(rawLines);
+    if (match != null) {
+      final extracted = match.group(1)?.trim();
+      if (extracted != null && extracted.isNotEmpty) return extracted;
+    }
+    return wiki.title.trim();
+  }
+
+  _GoldenCardData? _getOrBuildGolden(
+    List<ContentItem> wikiItems,
+    int slot, {
+    required bool isArabic,
+  }) {
     if (wikiItems.isEmpty) return null;
     final wiki = wikiItems[slot % wikiItems.length];
-    if (_goldenCache.containsKey(wiki.id)) {
-      return _goldenCache[wiki.id];
+    final cacheKey = '${wiki.id}::${isArabic ? 'ar' : 'en'}';
+    if (_goldenCache.containsKey(cacheKey)) {
+      return _goldenCache[cacheKey];
     }
 
     final rawLines = (wiki.contentText ?? '')
@@ -244,25 +268,42 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
         .join(' ');
     if (rawLines.isEmpty) return null;
 
-    // Extract first 1-2 sentences
-    final sentences = rawLines.split(RegExp(r'(?<=[.!?؟])\s+'));
-    final definition = sentences.take(2).join(' ').trim();
-    if (definition.isEmpty) return null;
+    // Extract 1-2 complete sentences (never cut off mid-sentence)
+    final sentences = rawLines
+        .split(RegExp(r'(?<=[.!?؟])\s+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (sentences.isEmpty) return null;
+    final firstSentence = sentences.first;
+    final definition = (firstSentence.length > 180 || sentences.length == 1)
+        ? firstSentence
+        : '$firstSentence ${sentences[1]}';
 
-    final chips = <String>{
-      ...wiki.keywords.where((k) => k.trim().isNotEmpty),
+    final englishTopic = _extractEnglishTopic(wiki, rawLines);
+    final seenLower = <String>{englishTopic.toLowerCase()};
+    final chips = <String>[englishTopic];
+    for (final candidate in [
+      ...wiki.keywords,
       ...wiki.title
           .split(RegExp(r'[\s،,:()\-]+'))
           .where((w) => w.trim().length >= 3)
           .take(4),
-    }.take(6).toList();
+    ]) {
+      final clean = candidate.trim();
+      if (clean.isEmpty) continue;
+      if (seenLower.add(clean.toLowerCase())) {
+        chips.add(clean);
+      }
+      if (chips.length >= 6) break;
+    }
 
     final data = _GoldenCardData(
-      title: 'تعرّف على ${wiki.title}',
+      title: isArabic ? 'تعرّف على ${wiki.title}' : 'Learn about ${wiki.title}',
       definition: definition,
       keywords: chips,
     );
-    _goldenCache[wiki.id] = data;
+    _goldenCache[cacheKey] = data;
     return data;
   }
 
@@ -313,12 +354,16 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
       );
     }
 
-    final wikiItems = feed
+    final allWikiItems = feed
         .where((i) =>
             i.id.startsWith('wiki-') &&
             i.contentText != null &&
             i.contentText!.trim().isNotEmpty)
         .toList();
+    final langPrefix = appState.isArabic ? 'wiki-ar-' : 'wiki-en-';
+    final langWikiItems =
+        allWikiItems.where((i) => i.id.startsWith(langPrefix)).toList();
+    final wikiItems = langWikiItems.isNotEmpty ? langWikiItems : allWikiItems;
 
     final suggestionTerms = <String>{
       ...appState.keywords.where((k) => !k.muted).map((k) => k.term),
@@ -367,8 +412,14 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
           final showGolden =
               index > 0 && index % 7 == 0 && wikiItems.isNotEmpty;
           final goldenData = showGolden
-              ? _getOrBuildGolden(wikiItems, index ~/ 7)
+              ? _getOrBuildGolden(
+                  wikiItems,
+                  index ~/ 7,
+                  isArabic: appState.isArabic,
+                )
               : null;
+          final showAd =
+              index > 0 && index % LavexaAdsConfig.feedAdInterval == 0;
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -392,6 +443,11 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
                   offset: index,
                 ),
               if (goldenData != null) _GoldenLearnCard(data: goldenData),
+              if (showAd)
+                LavexaAdSlot(
+                  placement: LavexaAdPlacement.feedInline,
+                  isArabic: appState.isArabic,
+                ),
             ],
           );
         },
@@ -513,78 +569,105 @@ class _GoldenLearnCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor =
-        isDark ? const Color(0xFF2B2412) : const Color(0xFFFBF6E6);
+    final gradientColors = isDark
+        ? const [Color(0xFF3A2F13), Color(0xFF2B220E)]
+        : const [Color(0xFFFDF3CE), Color(0xFFF5E19E)];
     final borderColor =
-        const Color(0xFFC5A03F).withValues(alpha: isDark ? 0.45 : 0.50);
+        (isDark ? const Color(0xFFE0B84C) : const Color(0xFFC59624))
+            .withValues(alpha: isDark ? 0.62 : 0.72);
     final accentColor =
-        isDark ? const Color(0xFFE5C158) : const Color(0xFF8C6B14);
+        isDark ? const Color(0xFFF3CF62) : const Color(0xFF7A5608);
     final titleDir = detectTextDirection(data.title);
     final bodyDir = detectTextDirection(data.definition);
 
     // Static card body — only keyword chips are tappable
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       decoration: BoxDecoration(
-        color: bgColor,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: gradientColors,
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor, width: 1.3),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFFC59624).withValues(alpha: isDark ? 0.14 : 0.16),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Icon(Icons.lightbulb_outline_rounded, size: 18, color: accentColor),
-              const SizedBox(width: 8),
+              Icon(Icons.lightbulb_rounded, size: 22, color: accentColor),
+              const SizedBox(width: 10),
               Expanded(
                 child: Directionality(
                   textDirection: titleDir,
                   child: Text(
                     data.title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontSize: 19,
                           fontWeight: FontWeight.w800,
                           color: accentColor,
+                          height: 1.3,
                         ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Directionality(
             textDirection: bodyDir,
             child: Text(
               data.definition,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    height: 1.55,
+              style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    fontSize: 15.5,
+                    height: 1.62,
+                    color: isDark
+                        ? const Color(0xFFF6EFE0)
+                        : const Color(0xFF3E3114),
                   ),
             ),
           ),
           if (data.keywords.isNotEmpty) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             SizedBox(
-              height: 34,
+              height: 38,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: data.keywords.length,
                 separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, idx) {
                   final kw = data.keywords[idx];
+                  final isFirstTopic = idx == 0;
                   return ActionChip(
                     label: Text(
                       kw,
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: accentColor,
+                        fontSize: 12.5,
+                        fontWeight:
+                            isFirstTopic ? FontWeight.w800 : FontWeight.w600,
+                        color: isFirstTopic
+                            ? (isDark ? const Color(0xFF2B220E) : Colors.white)
+                            : accentColor,
                       ),
                     ),
-                    backgroundColor: accentColor.withValues(alpha: 0.10),
-                    side: BorderSide(color: accentColor.withValues(alpha: 0.28)),
+                    backgroundColor: isFirstTopic
+                        ? accentColor
+                        : accentColor.withValues(alpha: 0.12),
+                    side: BorderSide(
+                      color: accentColor.withValues(
+                        alpha: isFirstTopic ? 0.9 : 0.34,
+                      ),
+                    ),
                     visualDensity: VisualDensity.compact,
                     onPressed: () {
                       Navigator.of(context).push(
