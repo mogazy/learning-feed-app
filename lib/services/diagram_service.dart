@@ -20,9 +20,100 @@ class DiagramService {
   static const String _savedPrefsKey = 'lavexa_saved_diagrams';
 
   final Map<bool, List<DiagramSeries>> _seriesCache = {};
+  final Set<String> _failedUrls = {};
   Set<String> _likedIds = {};
   Set<String> _savedIds = {};
   bool _prefsLoaded = false;
+
+  static const List<({
+    String id,
+    String query,
+    String topicAr,
+    String topicEn,
+    List<String> conceptsAr,
+    List<String> conceptsEn,
+  })> _topicCatalog = [
+    (
+      id: 'wiki-cell-biology',
+      query: 'mitochondria cell structure diagram',
+      topicAr: 'علم الأحياء الخلوي',
+      topicEn: 'Cell Biology',
+      conceptsAr: ['الميتوكوندريا', 'غشاء الخلية', 'الفسفرة التأكسدية', 'النواة'],
+      conceptsEn: ['ATP Synthase', 'Cristae', 'Phospholipid Bilayer', 'Organelles'],
+    ),
+    (
+      id: 'wiki-chemistry-lab',
+      query: 'distillation laboratory apparatus diagram',
+      topicAr: 'الكيمياء المخبرية',
+      topicEn: 'Lab Chemistry',
+      conceptsAr: ['التقطير التجزيئي', 'المكثف الزجاجي', 'نقطة الغليان', 'المعايرة'],
+      conceptsEn: ['Fractional Distillation', 'Liebig Condenser', 'Titration', 'Reflux'],
+    ),
+    (
+      id: 'wiki-neuroanatomy',
+      query: 'human neuron synapse anatomy diagram',
+      topicAr: 'التشريح والأعصاب',
+      topicEn: 'Neuroanatomy',
+      conceptsAr: ['غمد الميالين', 'المحور العصبي', 'عقد رانفييه', 'المشبك العصبي'],
+      conceptsEn: ['Myelin Sheath', 'Axon Terminal', 'Nodes of Ranvier', 'Synapse'],
+    ),
+    (
+      id: 'wiki-optics-physics',
+      query: 'electromagnetic spectrum refraction physics diagram',
+      topicAr: 'الفيزياء والبصريات',
+      topicEn: 'Physics & Optics',
+      conceptsAr: ['معامل الانكسار', 'طول الموجة', 'التشتت اللوني', 'قانون سنيل'],
+      conceptsEn: ['Refractive Index', 'Wavelength', 'Chromatic Dispersion', "Snell's Law"],
+    ),
+    (
+      id: 'wiki-molecular-bio',
+      query: 'DNA replication transcription diagram',
+      topicAr: 'البيولوجيا الجزيئية',
+      topicEn: 'Molecular Biology',
+      conceptsAr: ['إنزيم الهيليكاز', 'بوليميراز DNA', 'النسخ الجيني', 'الريبوسوم'],
+      conceptsEn: ['Helicase', 'DNA Polymerase', 'Transcription', 'Ribosome'],
+    ),
+    (
+      id: 'wiki-geology-earth',
+      query: 'plate tectonics volcano cross section diagram',
+      topicAr: 'علوم الأرض والجيولوجيا',
+      topicEn: 'Earth & Geology',
+      conceptsAr: ['الصفائح التكتونية', 'الوشاح الأرضي', 'منطقة الاندساس', 'الصهارة'],
+      conceptsEn: ['Tectonic Plates', 'Subduction Zone', 'Mantle Convection', 'Lithosphere'],
+    ),
+    (
+      id: 'wiki-microbiology',
+      query: 'bacteriophage virus structure diagram',
+      topicAr: 'علم الأحياء الدقيقة',
+      topicEn: 'Microbiology',
+      conceptsAr: ['العاثيات البكتيرية', 'الغلاف البروتيني', 'دورة التحلل', 'البلازميد'],
+      conceptsEn: ['Bacteriophage', 'Capsid', 'Lytic Cycle', 'Plasmid'],
+    ),
+    (
+      id: 'wiki-cardiology',
+      query: 'human heart circulation anatomy diagram',
+      topicAr: 'تشريح القلب والدوران',
+      topicEn: 'Cardiovascular Anatomy',
+      conceptsAr: ['الشريان الأورطي', 'الصمام التاجي', 'البطين الأيسر', 'الدورة الصغرى'],
+      conceptsEn: ['Aorta', 'Mitral Valve', 'Left Ventricle', 'Pulmonary Circuit'],
+    ),
+  ];
+
+  void markUrlFailed(String url) {
+    final clean = url.trim();
+    if (clean.isNotEmpty) {
+      _failedUrls.add(clean);
+    }
+  }
+
+  bool isUrlBlocked(String url) {
+    final clean = url.trim();
+    return clean.isEmpty || _failedUrls.contains(clean);
+  }
+
+  List<DiagramItem> filterValidItems(List<DiagramItem> items) {
+    return items.where((item) => !isUrlBlocked(item.imageUrl)).toList();
+  }
 
   Future<void> _ensurePrefs() async {
     if (_prefsLoaded) return;
@@ -93,20 +184,34 @@ class DiagramService {
       throw Exception('HTTP ${res.statusCode}');
     }
 
-    Directory? baseDir;
-    try {
-      baseDir = await getDownloadsDirectory();
-    } catch (_) {}
-    baseDir ??= await getApplicationDocumentsDirectory();
+    Directory? targetDir;
+    if (Platform.isAndroid) {
+      final publicDownloads = Directory('/storage/emulated/0/Download/LAVEXA');
+      try {
+        if (!await publicDownloads.exists()) {
+          await publicDownloads.create(recursive: true);
+        }
+        targetDir = publicDownloads;
+      } catch (_) {
+        targetDir = null;
+      }
+    }
 
-    final diagramsDir = Directory('${baseDir.path}/LAVEXA_Diagrams');
-    if (!await diagramsDir.exists()) {
-      await diagramsDir.create(recursive: true);
+    if (targetDir == null) {
+      Directory? baseDir;
+      try {
+        baseDir = await getDownloadsDirectory();
+      } catch (_) {}
+      baseDir ??= await getApplicationDocumentsDirectory();
+      targetDir = Directory('${baseDir.path}/LAVEXA_Diagrams');
+      if (!await targetDir.exists()) {
+        await targetDir.create(recursive: true);
+      }
     }
 
     final safeName = item.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     final ext = _inferExtension(item.imageUrl, res.headers['content-type']);
-    final file = File('${diagramsDir.path}/$safeName$ext');
+    final file = File('${targetDir.path}/$safeName$ext');
     await file.writeAsBytes(res.bodyBytes, flush: true);
     return file.path;
   }
@@ -127,43 +232,43 @@ class DiagramService {
     bool forceRefresh = false,
   }) async {
     if (!forceRefresh && _seriesCache.containsKey(isArabic)) {
-      return _seriesCache[isArabic]!;
+      return _seriesCache[isArabic]!
+          .map((s) => DiagramSeries(
+                id: s.id,
+                topicTitle: s.topicTitle,
+                publisherName: s.publisherName,
+                publisherAvatarUrl: s.publisherAvatarUrl,
+                items: filterValidItems(s.items),
+              ))
+          .where((s) => s.items.isNotEmpty)
+          .toList();
     }
 
-    final curated = _curatedFallbackSeries(isArabic: isArabic);
+    final initialTopics = _topicCatalog.take(3).toList();
     final liveSeries = <DiagramSeries>[];
 
     try {
-      final results = await Future.wait([
-        _fetchWikimediaSeries(
-          id: 'wiki-cell-biology',
-          searchQuery: 'mitochondria cell structure diagram',
-          topicTitle: isArabic ? 'علم الأحياء الخلوي' : 'Cell Biology',
-          publisherName: 'Wikimedia Commons · Open Science',
-          concepts: isArabic
-              ? ['الميتوكوندريا', 'غشاء الخلية', 'الفسفرة التأكسدية', 'النواة']
-              : ['ATP Synthase', 'Cristae', 'Phospholipid Bilayer', 'Organelles'],
-        ).catchError((_) => null),
-        _fetchWikimediaSeries(
-          id: 'wiki-chemistry-lab',
-          searchQuery: 'distillation laboratory apparatus diagram',
-          topicTitle: isArabic ? 'الكيمياء المخبرية' : 'Lab Chemistry',
-          publisherName: 'Wikimedia Commons · Lab Diagrams',
-          concepts: isArabic
-              ? ['التقطير التجزيئي', 'المكثف الزجاجي', 'نقطة الغليان', 'المعايرة']
-              : ['Fractional Distillation', 'Liebig Condenser', 'Titration', 'Reflux'],
-        ).catchError((_) => null),
+      final futures = <Future<DiagramSeries?>>[
+        for (final t in initialTopics)
+          _fetchWikimediaSeries(
+            id: t.id,
+            searchQuery: t.query,
+            topicTitle: isArabic ? t.topicAr : t.topicEn,
+            publisherName: 'Wikimedia Commons · Open Science',
+            concepts: isArabic ? t.conceptsAr : t.conceptsEn,
+          ).catchError((_) => null),
         _fetchNasaSeries(
           id: 'nasa-earth-space',
           searchQuery: 'solar system earth atmosphere diagram',
           topicTitle: isArabic ? 'الفضاء وعلوم الأرض' : 'Earth & Space Science',
-          publisherName: 'NASA Image & Video Library',
+          publisherName: 'NASA Image Library',
           concepts: isArabic
               ? ['الغلاف المغناطيسي', 'الإشعاع الشمسي', 'المدار الإهليلجي', 'الجاذبية']
               : ['Magnetosphere', 'Solar Irradiance', 'Orbital Mechanics', 'Albedo'],
         ).catchError((_) => null),
-      ]);
+      ];
 
+      final results = await Future.wait(futures);
       for (final s in results) {
         if (s != null && s.items.isNotEmpty) {
           liveSeries.add(s);
@@ -171,18 +276,173 @@ class DiagramService {
       }
     } catch (_) {}
 
-    // Merge live series with curated fallback series so every topic is rich
+    final curated = _curatedFallbackSeries(isArabic: isArabic);
     final byId = <String, DiagramSeries>{};
     for (final s in liveSeries) {
-      byId[s.id] = s;
+      final valid = filterValidItems(s.items);
+      if (valid.isNotEmpty) {
+        byId[s.id] = DiagramSeries(
+          id: s.id,
+          topicTitle: s.topicTitle,
+          publisherName: s.publisherName,
+          publisherAvatarUrl: s.publisherAvatarUrl,
+          items: valid,
+        );
+      }
     }
     for (final s in curated) {
-      byId.putIfAbsent(s.id, () => s);
+      final valid = filterValidItems(s.items);
+      if (valid.isNotEmpty) {
+        byId.putIfAbsent(
+          s.id,
+          () => DiagramSeries(
+            id: s.id,
+            topicTitle: s.topicTitle,
+            publisherName: s.publisherName,
+            publisherAvatarUrl: s.publisherAvatarUrl,
+            items: valid,
+          ),
+        );
+      }
     }
 
     final merged = byId.values.toList();
     _seriesCache[isArabic] = merged;
     return merged;
+  }
+
+  /// Fetches additional series for continuous vertical infinite scroll.
+  Future<List<DiagramSeries>> fetchMoreSeries({
+    required bool isArabic,
+    required int page,
+  }) async {
+    final startIdx = (page * 2) % _topicCatalog.length;
+    final offset = (page ~/ (_topicCatalog.length / 2).ceil()) * 8;
+    final batch = [
+      _topicCatalog[startIdx],
+      _topicCatalog[(startIdx + 1) % _topicCatalog.length],
+    ];
+
+    final fetched = <DiagramSeries>[];
+    try {
+      final results = await Future.wait([
+        for (final t in batch)
+          _fetchWikimediaSeries(
+            id: '${t.id}-p$page',
+            searchQuery: t.query,
+            topicTitle: isArabic ? t.topicAr : t.topicEn,
+            publisherName: 'Wikimedia Commons · Open Science',
+            concepts: isArabic ? t.conceptsAr : t.conceptsEn,
+            offset: offset,
+          ).catchError((_) => null),
+        _fetchNasaSeries(
+          id: 'nasa-space-p$page',
+          searchQuery: page.isEven ? 'galaxy nebula telescope' : 'earth climate atmosphere',
+          topicTitle: isArabic ? 'الفضاء وعلوم الأرض' : 'Earth & Space Science',
+          publisherName: 'NASA Image Library',
+          concepts: isArabic
+              ? ['السديم الكوني', 'المجال المغناطيسي', 'الطيف الضوئي', 'الغلاف الجوي']
+              : ['Nebula', 'Magnetic Field', 'Optical Spectrum', 'Atmosphere'],
+          page: page + 1,
+        ).catchError((_) => null),
+      ]);
+
+      for (final s in results) {
+        if (s != null) {
+          final valid = filterValidItems(s.items);
+          if (valid.isNotEmpty) {
+            fetched.add(DiagramSeries(
+              id: s.id,
+              topicTitle: s.topicTitle,
+              publisherName: s.publisherName,
+              publisherAvatarUrl: s.publisherAvatarUrl,
+              items: valid,
+            ));
+          }
+        }
+      }
+    } catch (_) {}
+
+    if (fetched.isNotEmpty) {
+      final existing = _seriesCache[isArabic] ?? [];
+      final existingIds = existing.map((e) => e.id).toSet();
+      _seriesCache[isArabic] = [
+        ...existing,
+        ...fetched.where((s) => !existingIds.contains(s.id)),
+      ];
+    }
+    return fetched;
+  }
+
+  /// Searches diagrams by exact English title, caption/description, and keywords,
+  /// combining cached/curated matches with live Wikimedia Commons & NASA results.
+  Future<List<DiagramItem>> searchDiagrams(
+    String query, {
+    required bool isArabic,
+  }) async {
+    final q = query.trim();
+    if (q.isEmpty) return [];
+    final terms = q
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+
+    final seenIds = <String>{};
+    final matches = <DiagramItem>[];
+
+    void addIfValid(DiagramItem item) {
+      if (isUrlBlocked(item.imageUrl)) return;
+      if (seenIds.add(item.id)) {
+        matches.add(item);
+      }
+    }
+
+    // 1. Search cached + curated items against title, englishSubject, description, keywords
+    final cached = _seriesCache[isArabic] ?? _curatedFallbackSeries(isArabic: isArabic);
+    for (final series in cached) {
+      for (final item in series.items) {
+        final haystack = [
+          item.title,
+          item.englishSubject ?? '',
+          item.description ?? '',
+          item.topicTitle,
+          ...item.relatedConcepts,
+        ].join(' ').toLowerCase();
+        if (terms.every((t) => haystack.contains(t))) {
+          addIfValid(item);
+        }
+      }
+    }
+
+    // 2. Live search Wikimedia Commons & NASA
+    try {
+      final live = await Future.wait([
+        _fetchWikimediaSeries(
+          id: 'search-wm-${q.hashCode}',
+          searchQuery: '$q diagram',
+          topicTitle: q,
+          publisherName: 'Wikimedia Commons',
+          concepts: [q, 'Scientific Diagram', 'Educational Reference'],
+        ).catchError((_) => null),
+        _fetchNasaSeries(
+          id: 'search-nasa-${q.hashCode}',
+          searchQuery: q,
+          topicTitle: q,
+          publisherName: 'NASA Image Library',
+          concepts: [q, 'Space Science', 'Imagery'],
+        ).catchError((_) => null),
+      ]);
+      for (final s in live) {
+        if (s != null) {
+          for (final item in s.items) {
+            addIfValid(item);
+          }
+        }
+      }
+    } catch (_) {}
+
+    return matches;
   }
 
   Future<DiagramSeries?> _fetchWikimediaSeries({
@@ -191,6 +451,7 @@ class DiagramService {
     required String topicTitle,
     required String publisherName,
     required List<String> concepts,
+    int offset = 0,
   }) async {
     final uri = Uri.parse(
       'https://commons.wikimedia.org/w/api.php'
@@ -200,6 +461,7 @@ class DiagramService {
       '&gsrnamespace=6'
       '&gsrsearch=${Uri.encodeQueryComponent(searchQuery)}'
       '&gsrlimit=8'
+      '&gsroffset=$offset'
       '&prop=imageinfo'
       '&iiprop=url|extmetadata|mime'
       '&iiurlwidth=1200',
@@ -217,19 +479,17 @@ class DiagramService {
       if (infoList.isEmpty) continue;
       final info = infoList.first as Map<String, dynamic>;
       final mime = (info['mime'] as String? ?? '').toLowerCase();
-      // Static images/diagrams only (skip video/audio)
       if (!mime.startsWith('image/')) continue;
 
       final displayUrl =
           (info['thumburl'] as String? ?? info['url'] as String? ?? '').trim();
-      if (displayUrl.isEmpty) continue;
+      if (displayUrl.isEmpty || isUrlBlocked(displayUrl)) continue;
 
       final meta = info['extmetadata'] as Map<String, dynamic>? ?? {};
       final licenseName = _stripHtml(
         meta['LicenseShortName']?['value'] as String? ?? 'CC BY-SA',
       );
-      final licenseUrl =
-          (meta['LicenseUrl']?['value'] as String?)?.trim();
+      final licenseUrl = (meta['LicenseUrl']?['value'] as String?)?.trim();
       final description = _stripHtml(
         meta['ImageDescription']?['value'] as String? ?? '',
       );
@@ -239,10 +499,12 @@ class DiagramService {
           .replaceAll('_', ' ')
           .trim();
 
+      final cleanTitle = rawTitle.isEmpty ? topicTitle : rawTitle;
+
       items.add(
         DiagramItem(
-          id: 'wm-${p['pageid'] ?? rawTitle.hashCode}',
-          title: rawTitle.isEmpty ? topicTitle : rawTitle,
+          id: 'wm-${p['pageid'] ?? cleanTitle.hashCode}',
+          title: cleanTitle,
           imageUrl: displayUrl,
           thumbnailUrl: displayUrl,
           sourceName: publisherName,
@@ -250,6 +512,7 @@ class DiagramService {
               'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
           sourceUrl: info['descriptionurl'] as String?,
           topicTitle: topicTitle,
+          englishSubject: cleanTitle,
           relatedConcepts: concepts,
           licenseName: licenseName.isEmpty ? 'CC BY-SA' : licenseName,
           licenseUrl: licenseUrl,
@@ -276,11 +539,13 @@ class DiagramService {
     required String topicTitle,
     required String publisherName,
     required List<String> concepts,
+    int page = 1,
   }) async {
     final uri = Uri.parse(
       'https://images-api.nasa.gov/search'
       '?q=${Uri.encodeQueryComponent(searchQuery)}'
       '&media_type=image'
+      '&page=$page'
       '&page_size=6',
     );
     final res = await http.get(uri, headers: _headers).timeout(_timeout);
@@ -298,7 +563,7 @@ class DiagramService {
 
       final meta = dataList.first as Map<String, dynamic>;
       final href = (links.first['href'] as String? ?? '').trim();
-      if (href.isEmpty) continue;
+      if (href.isEmpty || isUrlBlocked(href)) continue;
 
       final nasaId = (meta['nasa_id'] as String? ?? href.hashCode.toString()).trim();
       final title = (meta['title'] as String? ?? topicTitle).trim();
@@ -315,6 +580,7 @@ class DiagramService {
               'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/NASA_logo.svg/120px-NASA_logo.svg.png',
           sourceUrl: 'https://images.nasa.gov/details/$nasaId',
           topicTitle: topicTitle,
+          englishSubject: title,
           relatedConcepts: concepts,
           licenseName: 'Public Domain (NASA)',
           licenseUrl: 'https://www.nasa.gov/multimedia/guidelines/index.html',
@@ -349,7 +615,7 @@ class DiagramService {
       DiagramSeries(
         id: 'curated-cell-bio',
         topicTitle: isArabic ? 'علم الأحياء الخلوي' : 'Cell Biology',
-        publisherName: 'OpenStax · Biology',
+        publisherName: 'Wikimedia Commons · Biology',
         publisherAvatarUrl:
             'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
         items: [
@@ -358,11 +624,12 @@ class DiagramService {
             title: isArabic
                 ? 'بنية الخلية الحيوانية والعضيات'
                 : 'Animal Cell Structure & Organelles',
+            englishSubject: 'Animal Cell Organelles',
             imageUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/Animal_cell_structure_en.svg/1200px-Animal_cell_structure_en.svg.png',
             thumbnailUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/Animal_cell_structure_en.svg/600px-Animal_cell_structure_en.svg.png',
-            sourceName: 'OpenStax · Biology',
+            sourceName: 'Wikimedia Commons · Biology',
             sourceAvatarUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
             sourceUrl:
@@ -374,7 +641,7 @@ class DiagramService {
             licenseName: 'Public Domain',
             allowsDownload: true,
             description: isArabic
-                ? 'مخطط تشريحي يوضح العضيات الرئيسية داخل الخلية الحيوانية.'
+                ? 'مخطط تشريحي يوضح العضيات الرئيسية داخل الخلية الحيوانية حقيقية النواة.'
                 : 'Annotated diagram illustrating major organelles in a eukaryotic animal cell.',
           ),
           DiagramItem(
@@ -382,11 +649,12 @@ class DiagramService {
             title: isArabic
                 ? 'البنية الدقيقة للميتوكوندريا'
                 : 'Mitochondrion Ultrastructure',
+            englishSubject: 'Mitochondrion Ultrastructure',
             imageUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Animal_mitochondrion_diagram_en_%28edit%29.svg/1200px-Animal_mitochondrion_diagram_en_%28edit%29.svg.png',
             thumbnailUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Animal_mitochondrion_diagram_en_%28edit%29.svg/600px-Animal_mitochondrion_diagram_en_%28edit%29.svg.png',
-            sourceName: 'OpenStax · Biology',
+            sourceName: 'Wikimedia Commons · Biology',
             sourceAvatarUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
             sourceUrl:
@@ -397,17 +665,21 @@ class DiagramService {
                 : ['Cristae', 'ATP Synthase', 'Matrix', 'Electron Transport Chain'],
             licenseName: 'CC BY-SA 4.0',
             allowsDownload: true,
+            description: isArabic
+                ? 'رسم تفصيلي للغشاء الداخلي والخارجي والأعراف المسؤولة عن إنتاج الطاقة الخلوية.'
+                : 'Detailed cross-section of mitochondrial membranes, cristae, and matrix.',
           ),
           DiagramItem(
             id: 'curated-dna-replication',
             title: isArabic
                 ? 'شوكة تضاعف الحمض النووي DNA'
                 : 'DNA Replication Fork',
+            englishSubject: 'DNA Replication Fork',
             imageUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/DNA_replication_en.svg/1200px-DNA_replication_en.svg.png',
             thumbnailUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/DNA_replication_en.svg/600px-DNA_replication_en.svg.png',
-            sourceName: 'OpenStax · Biology',
+            sourceName: 'Wikimedia Commons · Biology',
             sourceAvatarUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
             sourceUrl:
@@ -418,6 +690,9 @@ class DiagramService {
                 : ['Helicase', 'DNA Polymerase', 'Okazaki Fragments', 'Leading Strand'],
             licenseName: 'Public Domain',
             allowsDownload: true,
+            description: isArabic
+                ? 'آلية فك اللولب المزدوج وبناء الشريطين القائد والمتأخر أثناء تضاعف DNA.'
+                : 'Mechanism of DNA unwinding and synthesis along leading and lagging strands.',
           ),
         ],
       ),
@@ -433,6 +708,7 @@ class DiagramService {
             title: isArabic
                 ? 'الخلية العصبية والمشبك العصبي'
                 : 'Neuron Structure & Synapse',
+            englishSubject: 'Neuron Structure',
             imageUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b5/Neuron.svg/1200px-Neuron.svg.png',
             thumbnailUrl:
@@ -447,12 +723,16 @@ class DiagramService {
                 : ['Myelin Sheath', 'Axon Terminal', 'Nodes of Ranvier', 'Dendrites'],
             licenseName: 'CC BY-SA 3.0',
             allowsDownload: true,
+            description: isArabic
+                ? 'أجزاء الخلية العصبية ودور غمد الميالين في تسريع انتقال السيال العصبي.'
+                : 'Anatomy of a multipolar neuron showing dendrites, soma, axon, and myelin.',
           ),
           DiagramItem(
             id: 'curated-heart-diagram',
             title: isArabic
                 ? 'الدورة الدموية في القلب البشري'
                 : 'Human Heart Chambers & Valves',
+            englishSubject: 'Human Heart Anatomy',
             imageUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Diagram_of_the_human_heart_%28cropped%29.svg/1200px-Diagram_of_the_human_heart_%28cropped%29.svg.png',
             thumbnailUrl:
@@ -468,6 +748,9 @@ class DiagramService {
                 : ['Aorta', 'Mitral Valve', 'Pulmonary Artery', 'Vena Cava'],
             licenseName: 'CC BY-SA 3.0',
             allowsDownload: true,
+            description: isArabic
+                ? 'مخطط حجرات القلب الأربع والصمامات ومسار الدم المؤكسج وغير المؤكسج.'
+                : 'Diagram of cardiac chambers, valves, and oxygenated blood flow.',
           ),
         ],
       ),
@@ -483,6 +766,7 @@ class DiagramService {
             title: isArabic
                 ? 'الطيف الكهرومغناطيسي والأطوال الموجية'
                 : 'Electromagnetic Spectrum',
+            englishSubject: 'Electromagnetic Spectrum',
             imageUrl:
                 'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/EM_Spectrum_Properties_edit.svg/1200px-EM_Spectrum_Properties_edit.svg.png',
             thumbnailUrl:
@@ -498,27 +782,9 @@ class DiagramService {
                 : ['Wavelength', 'Photon Frequency', 'Ionizing Radiation', 'Visible Band'],
             licenseName: 'CC BY-SA 3.0',
             allowsDownload: true,
-          ),
-          DiagramItem(
-            id: 'curated-prism-refraction',
-            title: isArabic
-                ? 'انكسار الضوء عبر المنشور الزجاجي'
-                : 'Optical Dispersion Through a Prism',
-            imageUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f5/Light_dispersion_conceptual_waves.gif/1024px-Light_dispersion_conceptual_waves.gif',
-            thumbnailUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/f/f5/Light_dispersion_conceptual_waves.gif/512px-Light_dispersion_conceptual_waves.gif',
-            sourceName: 'Open Science · Physics',
-            sourceAvatarUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
-            sourceUrl:
-                'https://commons.wikimedia.org/wiki/File:Light_dispersion_conceptual_waves.gif',
-            topicTitle: isArabic ? 'الفيزياء والبصريات' : 'Physics & Optics',
-            relatedConcepts: isArabic
-                ? ['معامل الانكسار', 'التشتت اللوني', 'قانون سنيل', 'زاوية الانحراف']
-                : ['Refractive Index', 'Chromatic Dispersion', "Snell's Law", 'Phase Velocity'],
-            licenseName: 'Public Domain',
-            allowsDownload: true,
+            description: isArabic
+                ? 'توزيع الموجات الكهرومغناطيسية من الراديو إلى أشعة غاما حسب التردد والطاقة.'
+                : 'Distribution of electromagnetic waves by wavelength, frequency, and energy.',
           ),
         ],
       ),

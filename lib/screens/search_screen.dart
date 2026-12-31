@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../ads/lavexa_ads_config.dart';
 import '../models/content_item.dart';
+import '../models/diagram_item.dart';
 import '../services/database_service.dart';
+import '../services/diagram_service.dart';
 import '../services/live_feed_service.dart';
 import '../state/app_state.dart';
+import '../utils/text_direction_helper.dart';
 import '../widgets/feed_card.dart';
+import 'diagrams_viewer_screen.dart';
 import 'reader_screen.dart';
 import 'video_player_screen.dart';
 
@@ -23,10 +27,12 @@ class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
   final LiveFeedService _liveFeed = LiveFeedService();
 
-  int _filterIndex = 0; // 0: All, 1: Research, 2: Articles, 3: Books, 4: Videos
+  int _filterIndex = 0; // 0: All, 1: Research, 2: Articles, 3: Books, 4: Videos, 5: الصور
   List<ContentItem> _localResults = [];
   List<ContentItem> _liveResults = [];
+  List<DiagramItem> _diagramResults = [];
   bool _loadingLive = false;
+  bool _loadingDiagrams = false;
   String? _errorMsg;
   Timer? _debounce;
 
@@ -38,7 +44,10 @@ class _SearchScreenState extends State<SearchScreen> {
       _controller.text = initial;
       _runLocalSearch(initial);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _runLiveSearch(initial);
+        if (mounted) {
+          _runLiveSearch(initial);
+          _runDiagramSearch(initial);
+        }
       });
     } else {
       _runLocalSearch('');
@@ -60,7 +69,15 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  bool get _isImagesOnly => _filterIndex == 5;
+
   Future<void> _runLocalSearch(String query) async {
+    if (_isImagesOnly) {
+      if (mounted && _localResults.isNotEmpty) {
+        setState(() => _localResults = []);
+      }
+      return;
+    }
     final local = await DatabaseService.instance.searchLocalItems(
       query,
       filterType: _selectedType,
@@ -78,14 +95,64 @@ class _SearchScreenState extends State<SearchScreen> {
         _loadingLive = false;
         _errorMsg = null;
       });
+      if (_isImagesOnly) {
+        _runDiagramSearch(query);
+      } else {
+        setState(() {
+          _diagramResults = [];
+          _loadingDiagrams = false;
+        });
+      }
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 450), () {
-      _runLiveSearch(query);
+      if (!_isImagesOnly) {
+        _runLiveSearch(query);
+      }
+      if (_filterIndex == 0 || _isImagesOnly) {
+        _runDiagramSearch(query);
+      } else {
+        setState(() {
+          _diagramResults = [];
+          _loadingDiagrams = false;
+        });
+      }
     });
   }
 
+  Future<void> _runDiagramSearch(String query) async {
+    final isArabic = context.read<AppState>().isArabic;
+    final clean = query.trim();
+    if (mounted) setState(() => _loadingDiagrams = true);
+    try {
+      List<DiagramItem> results;
+      if (clean.isEmpty && _isImagesOnly) {
+        final series = await DiagramService.instance.fetchDiagramSeries(
+          isArabic: isArabic,
+        );
+        results = series.expand((s) => s.items).toList();
+      } else {
+        results = await DiagramService.instance.searchDiagrams(
+          clean,
+          isArabic: isArabic,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _diagramResults = DiagramService.instance.filterValidItems(results);
+        _loadingDiagrams = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingDiagrams = false);
+    }
+  }
+
   Future<void> _runLiveSearch(String query) async {
+    if (_isImagesOnly) {
+      await _runDiagramSearch(query);
+      return;
+    }
     final appState = context.read<AppState>();
     setState(() {
       _loadingLive = true;
@@ -117,6 +184,32 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  void _openDiagramAt(int index) {
+    final valid = DiagramService.instance.filterValidItems(_diagramResults);
+    if (valid.isEmpty) return;
+    final clamped = index.clamp(0, valid.length - 1);
+    final isArabic = context.read<AppState>().isArabic;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DiagramsViewerScreen(
+          seriesList: [
+            DiagramSeries(
+              id: 'search-diagrams',
+              topicTitle: valid[clamped].topicTitle,
+              publisherName: valid[clamped].sourceName,
+              publisherAvatarUrl: valid[clamped].sourceAvatarUrl,
+              items: valid,
+            ),
+          ],
+          initialSeriesIndex: 0,
+          initialItemIndex: clamped,
+        ),
+      ),
+    );
+    // Keep isArabic referenced cleanly if needed
+    assert(isArabic || !isArabic);
+  }
+
   void _openItem(ContentItem item) {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -139,7 +232,15 @@ class _SearchScreenState extends State<SearchScreen> {
     final appState = context.watch<AppState>();
     final s = appState.strings;
     final cs = Theme.of(context).colorScheme;
-    final filters = [s.all, s.research, s.articles, s.books, s.videos];
+    final filters = [
+      s.all,
+      s.research,
+      s.articles,
+      s.books,
+      s.videos,
+      s.imagesTitle,
+    ];
+    final validDiagrams = DiagramService.instance.filterValidItems(_diagramResults);
     final totalResults = _localResults.length + _liveResults.length;
     final midResultIndex = totalResults >= 2 ? totalResults ~/ 2 : -1;
 
@@ -183,9 +284,18 @@ class _SearchScreenState extends State<SearchScreen> {
                     selected: _filterIndex == i,
                     onSelected: (_) {
                       setState(() => _filterIndex = i);
-                      _runLocalSearch(_controller.text);
-                      if (_controller.text.trim().length >= 2) {
-                        _runLiveSearch(_controller.text);
+                      if (_isImagesOnly) {
+                        _runDiagramSearch(_controller.text);
+                      } else {
+                        _runLocalSearch(_controller.text);
+                        if (_controller.text.trim().length >= 2) {
+                          _runLiveSearch(_controller.text);
+                          if (i == 0) {
+                            _runDiagramSearch(_controller.text);
+                          } else {
+                            setState(() => _diagramResults = []);
+                          }
+                        }
                       }
                     },
                   ),
@@ -196,84 +306,273 @@ class _SearchScreenState extends State<SearchScreen> {
           Expanded(
             child: ListView(
               children: [
-                if (_localResults.isNotEmpty) ...[
+                if (_filterIndex == 0 && validDiagrams.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-                    child: Text(
-                      s.localResults,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.collections_outlined,
+                          size: 16,
+                          color: cs.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          s.imagesTitle,
+                          style:
+                              Theme.of(context).textTheme.labelLarge?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
+                      ],
                     ),
                   ),
-                  for (var i = 0; i < _localResults.length; i++) ...[
-                    if (i == midResultIndex)
-                      LavexaAdSlot(
-                        key: const ValueKey('search-ad-mid'),
-                        placement: LavexaAdPlacement.searchInline,
-                        isArabic: appState.isArabic,
+                  SizedBox(
+                    height: 132,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
                       ),
-                    FeedCard(
-                      item: _localResults[i],
-                      onTap: () => _openItem(_localResults[i]),
-                    ),
-                  ],
-                ],
-                if (_loadingLive)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                if (_errorMsg != null)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      _errorMsg!,
-                      style: TextStyle(color: cs.error),
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                if (_liveResults.isNotEmpty) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                    child: Text(
-                      s.liveResults,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: cs.onSurfaceVariant,
+                      itemCount: validDiagrams.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 10),
+                      itemBuilder: (context, i) {
+                        final item = validDiagrams[i];
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _openDiagramAt(i),
+                          child: Container(
+                            width: 152,
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerHighest
+                                  .withValues(alpha: 0.45),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: cs.outline.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: Container(
+                                    color: Colors.white,
+                                    child: Image.network(
+                                      item.thumbnailUrl ?? item.imageUrl,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) {
+                                        DiagramService.instance
+                                            .markUrlFailed(item.imageUrl);
+                                        WidgetsBinding.instance
+                                            .addPostFrameCallback((_) {
+                                          if (mounted) setState(() {});
+                                        });
+                                        return const SizedBox.shrink();
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 5,
+                                  ),
+                                  child: Directionality(
+                                    textDirection:
+                                        detectTextDirection(item.title),
+                                    child: Text(
+                                      item.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
+                        );
+                      },
                     ),
                   ),
-                  for (var i = 0; i < _liveResults.length; i++) ...[
-                    if (_localResults.length + i == midResultIndex)
-                      LavexaAdSlot(
-                        key: const ValueKey('search-ad-mid'),
-                        placement: LavexaAdPlacement.searchInline,
-                        isArabic: appState.isArabic,
-                      ),
-                    FeedCard(
-                      item: _liveResults[i],
-                      onTap: () => _openItem(_liveResults[i]),
-                    ),
-                  ],
                 ],
-                if (totalResults >= 1)
-                  LavexaAdSlot(
-                    key: const ValueKey('search-ad-end'),
-                    placement: LavexaAdPlacement.searchInline,
-                    isArabic: appState.isArabic,
-                  ),
-                if (!_loadingLive &&
-                    _localResults.isEmpty &&
-                    _liveResults.isEmpty &&
-                    _controller.text.trim().isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Text(
-                      s.noResults,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: cs.onSurfaceVariant),
+                if (_isImagesOnly) ...[
+                  if (_loadingDiagrams)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator()),
                     ),
-                  ),
+                  for (var i = 0; i < validDiagrams.length; i++)
+                    Card(
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 6,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _openDiagramAt(i),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 108,
+                              height: 92,
+                              color: Colors.white,
+                              child: Image.network(
+                                validDiagrams[i].thumbnailUrl ??
+                                    validDiagrams[i].imageUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) {
+                                  DiagramService.instance
+                                      .markUrlFailed(validDiagrams[i].imageUrl);
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    if (mounted) setState(() {});
+                                  });
+                                  return const SizedBox.shrink();
+                                },
+                              ),
+                            ),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Directionality(
+                                      textDirection: detectTextDirection(
+                                        validDiagrams[i].title,
+                                      ),
+                                      child: Text(
+                                        validDiagrams[i].title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '${validDiagrams[i].sourceName} · ${validDiagrams[i].licenseName}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: cs.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (!_loadingDiagrams && validDiagrams.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        s.noResults,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                ] else ...[
+                  if (_localResults.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                      child: Text(
+                        s.localResults,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                      ),
+                    ),
+                    for (var i = 0; i < _localResults.length; i++) ...[
+                      if (i == midResultIndex)
+                        LavexaAdSlot(
+                          key: const ValueKey('search-ad-mid'),
+                          placement: LavexaAdPlacement.searchInline,
+                          isArabic: appState.isArabic,
+                        ),
+                      FeedCard(
+                        item: _localResults[i],
+                        onTap: () => _openItem(_localResults[i]),
+                      ),
+                    ],
+                  ],
+                  if (_loadingLive)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Center(child: CircularProgressIndicator()),
+                    ),
+                  if (_errorMsg != null)
+                    Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        _errorMsg!,
+                        style: TextStyle(color: cs.error),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  if (_liveResults.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      child: Text(
+                        s.liveResults,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                      ),
+                    ),
+                    for (var i = 0; i < _liveResults.length; i++) ...[
+                      if (_localResults.length + i == midResultIndex)
+                        LavexaAdSlot(
+                          key: const ValueKey('search-ad-mid'),
+                          placement: LavexaAdPlacement.searchInline,
+                          isArabic: appState.isArabic,
+                        ),
+                      FeedCard(
+                        item: _liveResults[i],
+                        onTap: () => _openItem(_liveResults[i]),
+                      ),
+                    ],
+                  ],
+                  if (totalResults >= 1)
+                    LavexaAdSlot(
+                      key: const ValueKey('search-ad-end'),
+                      placement: LavexaAdPlacement.searchInline,
+                      isArabic: appState.isArabic,
+                    ),
+                  if (!_loadingLive &&
+                      _localResults.isEmpty &&
+                      _liveResults.isEmpty &&
+                      validDiagrams.isEmpty &&
+                      _controller.text.trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        s.noResults,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                ],
               ],
             ),
           ),

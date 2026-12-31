@@ -131,7 +131,7 @@ class DiagramsStrip extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Container(
-                            color: cs.surfaceContainerLowest,
+                            color: Colors.white,
                             child: Image.network(
                               previewUrl,
                               fit: BoxFit.cover,

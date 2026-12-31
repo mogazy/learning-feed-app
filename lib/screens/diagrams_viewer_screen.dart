@@ -30,11 +30,14 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
   final Map<int, int> _seriesItemIndices = {};
   final TransformationController _zoomController = TransformationController();
 
+  late List<DiagramSeries> _seriesList;
   late int _currentSeriesIndex;
   bool _showOverlay = true;
   bool _isZoomed = false;
   int _pointerCount = 0;
   bool _downloading = false;
+  bool _fetchingMore = false;
+  int _nextPage = 1;
   Timer? _autoHideTimer;
 
   Set<String> _likedIds = {};
@@ -43,20 +46,28 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
   @override
   void initState() {
     super.initState();
-    _currentSeriesIndex = widget.initialSeriesIndex
-        .clamp(0, (widget.seriesList.length - 1).clamp(0, 9999));
+    _seriesList = List<DiagramSeries>.from(widget.seriesList);
+    _currentSeriesIndex = _seriesList.isEmpty
+        ? 0
+        : widget.initialSeriesIndex.clamp(0, _seriesList.length - 1);
     _verticalController = PageController(initialPage: _currentSeriesIndex);
 
-    if (widget.seriesList.isNotEmpty) {
-      final firstSeries = widget.seriesList[_currentSeriesIndex];
-      final clampedItem = widget.initialItemIndex
-          .clamp(0, (firstSeries.items.length - 1).clamp(0, 9999));
+    if (_seriesList.isNotEmpty) {
+      final firstSeries = _seriesList[_currentSeriesIndex];
+      final clampedItem = firstSeries.items.isEmpty
+          ? 0
+          : widget.initialItemIndex.clamp(0, firstSeries.items.length - 1);
       _seriesItemIndices[_currentSeriesIndex] = clampedItem;
     }
 
     _zoomController.addListener(_onZoomChanged);
     _loadMarks();
     _resetAutoHide();
+    if (_seriesList.length <= 2) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _prefetchMoreSeries();
+      });
+    }
   }
 
   Future<void> _loadMarks() async {
@@ -68,9 +79,31 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
     });
   }
 
+  Future<void> _prefetchMoreSeries() async {
+    if (_fetchingMore) return;
+    _fetchingMore = true;
+    try {
+      final isArabic = context.read<AppState>().isArabic;
+      final more = await DiagramService.instance.fetchMoreSeries(
+        isArabic: isArabic,
+        page: _nextPage++,
+      );
+      if (!mounted || more.isEmpty) return;
+      final existingIds = _seriesList.map((e) => e.id).toSet();
+      final fresh = more.where((s) => !existingIds.contains(s.id)).toList();
+      if (fresh.isNotEmpty) {
+        setState(() {
+          _seriesList.addAll(fresh);
+        });
+      }
+    } finally {
+      _fetchingMore = false;
+    }
+  }
+
   void _onZoomChanged() {
     final scale = _zoomController.value.getMaxScaleOnAxis();
-    final zoomed = scale > 1.03;
+    final zoomed = scale > 1.02;
     if (zoomed != _isZoomed && mounted) {
       setState(() => _isZoomed = zoomed);
     }
@@ -85,7 +118,7 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
   void _resetAutoHide() {
     _autoHideTimer?.cancel();
     if (!_showOverlay) return;
-    _autoHideTimer = Timer(const Duration(seconds: 6), () {
+    _autoHideTimer = Timer(const Duration(seconds: 7), () {
       if (mounted && _showOverlay && !_isZoomed) {
         setState(() => _showOverlay = false);
       }
@@ -110,7 +143,7 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
     );
   }
 
-  DiagramSeries get _currentSeries => widget.seriesList[_currentSeriesIndex];
+  DiagramSeries get _currentSeries => _seriesList[_currentSeriesIndex];
 
   int get _currentItemIndex {
     final idx = _seriesItemIndices[_currentSeriesIndex] ?? 0;
@@ -186,7 +219,7 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
     final s = context.watch<AppState>().strings;
     final cs = Theme.of(context).colorScheme;
 
-    if (widget.seriesList.isEmpty) {
+    if (_seriesList.isEmpty) {
       return Scaffold(
         backgroundColor: cs.surface,
         appBar: AppBar(title: Text(s.imagesTitle)),
@@ -224,7 +257,7 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Center-focused diagram canvas: vertical swipe changes topic/publisher,
+            // Full-area diagram viewer: vertical swipe switches topic/publisher,
             // horizontal swipe browses related diagrams in the same series.
             PageView.builder(
               controller: _verticalController,
@@ -232,14 +265,17 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
               physics: lockSwipes
                   ? const NeverScrollableScrollPhysics()
                   : const PageScrollPhysics(),
-              itemCount: widget.seriesList.length,
+              itemCount: _seriesList.length,
               onPageChanged: (seriesIdx) {
                 _resetZoom();
                 setState(() => _currentSeriesIndex = seriesIdx);
                 _resetAutoHide();
+                if (seriesIdx >= _seriesList.length - 2) {
+                  _prefetchMoreSeries();
+                }
               },
               itemBuilder: (context, seriesIdx) {
-                final series = widget.seriesList[seriesIdx];
+                final series = _seriesList[seriesIdx];
                 return PageView.builder(
                   controller: _horizontalControllerFor(seriesIdx),
                   scrollDirection: Axis.horizontal,
@@ -272,52 +308,65 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                           );
                         }
                       },
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 84,
-                          ),
-                          child: InteractiveViewer(
-                            transformationController:
-                                isActive ? _zoomController : null,
-                            minScale: 1.0,
-                            maxScale: 4.5,
-                            panEnabled: isActive && _isZoomed,
-                            scaleEnabled: true,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: cs.surfaceContainerLowest,
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: cs.outline.withValues(alpha: 0.18),
-                                ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: Image.network(
-                                item.imageUrl,
-                                fit: BoxFit.contain,
-                                loadingBuilder: (context, child, progress) {
-                                  if (progress == null) return child;
-                                  return SizedBox(
-                                    height: 220,
-                                    width: 220,
-                                    child: Center(
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.2,
-                                        color: cs.primary,
-                                      ),
-                                    ),
-                                  );
-                                },
-                                errorBuilder: (_, _, _) => SizedBox(
-                                  height: 220,
-                                  width: 220,
-                                  child: Icon(
-                                    Icons.broken_image_outlined,
-                                    color: cs.onSurfaceVariant,
-                                    size: 48,
+                      child: SizedBox.expand(
+                        child: InteractiveViewer(
+                          transformationController:
+                              isActive ? _zoomController : null,
+                          minScale: 1.0,
+                          maxScale: 5.0,
+                          boundaryMargin: const EdgeInsets.all(double.infinity),
+                          panEnabled: isActive && _isZoomed,
+                          scaleEnabled: true,
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              // Clean light/white backing card so transparent or
+                              // dark-line scientific diagrams stay readable in dark mode.
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: cs.outline.withValues(alpha: 0.2),
                                   ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(alpha: 0.08),
+                                      blurRadius: 14,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: Image.network(
+                                  item.imageUrl,
+                                  fit: BoxFit.contain,
+                                  loadingBuilder: (context, child, progress) {
+                                    if (progress == null) return child;
+                                    return SizedBox(
+                                      height: 220,
+                                      width: 220,
+                                      child: Center(
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                          color: cs.primary,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  errorBuilder: (_, _, _) {
+                                    DiagramService.instance
+                                        .markUrlFailed(item.imageUrl);
+                                    return SizedBox(
+                                      height: 220,
+                                      width: 220,
+                                      child: Icon(
+                                        Icons.broken_image_outlined,
+                                        color: cs.onSurfaceVariant,
+                                        size: 48,
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                             ),
@@ -330,8 +379,54 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
               },
             ),
 
-            // Top overlay: close, top action buttons (like, save, conditional download),
-            // publisher avatar + name + rights notice.
+            // Subtle Reset Zoom (1x) button when zoomed in
+            if (_isZoomed)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 60,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Material(
+                    color: cs.surface.withValues(alpha: 0.92),
+                    elevation: 2,
+                    borderRadius: BorderRadius.circular(20),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: _resetZoom,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.zoom_out_map_rounded,
+                              size: 15,
+                              color: cs.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              s.resetZoom,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    color: cs.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // Top overlay: close, action buttons (like, save, conditional download),
+            // publisher avatar + name + license badge + concise rights notice.
             Positioned(
               top: 0,
               left: 0,
@@ -376,15 +471,12 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                       ?.copyWith(fontWeight: FontWeight.w800),
                                 ),
                                 const Spacer(),
-                                // Top action buttons: Like, Save in-app, Download (only when allowed)
                                 IconButton(
                                   icon: Icon(
                                     isLiked
                                         ? Icons.favorite_rounded
                                         : Icons.favorite_border_rounded,
-                                    color: isLiked
-                                        ? cs.error
-                                        : cs.onSurface,
+                                    color: isLiked ? cs.error : cs.onSurface,
                                   ),
                                   tooltip: s.like,
                                   onPressed: () => _handleLike(current),
@@ -394,9 +486,7 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                     isSaved
                                         ? Icons.bookmark_rounded
                                         : Icons.bookmark_border_rounded,
-                                    color: isSaved
-                                        ? cs.primary
-                                        : cs.onSurface,
+                                    color: isSaved ? cs.primary : cs.onSurface,
                                   ),
                                   tooltip: s.save,
                                   onPressed: () => _handleSave(current),
@@ -420,8 +510,7 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                   ),
                               ],
                             ),
-                            const SizedBox(height: 6),
-                            // Publisher / Source row with circular avatar + rights notice
+                            const SizedBox(height: 4),
                             Padding(
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 6),
@@ -493,7 +582,7 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                                     .textTheme
                                                     .labelSmall
                                                     ?.copyWith(
-                                                      fontSize: 10,
+                                                      fontSize: 10.5,
                                                       color:
                                                           cs.onSurfaceVariant,
                                                       fontWeight:
@@ -510,8 +599,8 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                               .textTheme
                                               .bodySmall
                                               ?.copyWith(
-                                                fontSize: 11,
-                                                height: 1.35,
+                                                fontSize: 11.5,
+                                                height: 1.3,
                                                 color: cs.onSurfaceVariant,
                                               ),
                                         ),
@@ -530,7 +619,8 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
               ),
             ),
 
-            // Bottom overlay: diagram title, understated counter (e.g. 1/5), and keywords bar
+            // Bottom overlay: smooth deep dark purple/black gradient fading upward,
+            // title, description (2-3 lines), readable 1/N counter, and rounded-rect keywords bar.
             Positioned(
               bottom: 0,
               left: 0,
@@ -541,21 +631,23 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                   opacity: _showOverlay ? 1.0 : 0.0,
                   duration: const Duration(milliseconds: 220),
                   child: Container(
-                    decoration: BoxDecoration(
+                    decoration: const BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.bottomCenter,
                         end: Alignment.topCenter,
+                        stops: [0.0, 0.45, 0.78, 1.0],
                         colors: [
-                          cs.surface.withValues(alpha: 0.96),
-                          cs.surface.withValues(alpha: 0.88),
-                          cs.surface.withValues(alpha: 0.0),
+                          Color(0xF5120A1E),
+                          Color(0xCC120A1E),
+                          Color(0x66120A1E),
+                          Colors.transparent,
                         ],
                       ),
                     ),
                     child: SafeArea(
                       top: false,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+                        padding: const EdgeInsets.fromLTRB(16, 36, 16, 14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           mainAxisSize: MainAxisSize.min,
@@ -573,41 +665,65 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                       overflow: TextOverflow.ellipsis,
                                       style: Theme.of(context)
                                           .textTheme
-                                          .titleSmall
+                                          .titleMedium
                                           ?.copyWith(
-                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.3,
                                           ),
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 10),
-                                // Small, understated counter (e.g. 1/5)
+                                const SizedBox(width: 12),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
+                                    horizontal: 10,
+                                    vertical: 4,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: cs.surfaceContainerHighest
-                                        .withValues(alpha: 0.72),
-                                    borderRadius: BorderRadius.circular(10),
+                                    color: Colors.white.withValues(alpha: 0.16),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.24),
+                                    ),
                                   ),
                                   child: Text(
                                     '${_currentItemIndex + 1}/${_currentSeries.items.length}',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelSmall
-                                        ?.copyWith(
-                                          fontSize: 11,
-                                          color: cs.onSurfaceVariant,
-                                          fontWeight: FontWeight.w600,
-                                        ),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
+                            if (current.description != null &&
+                                current.description!.trim().isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Directionality(
+                                textDirection: detectTextDirection(
+                                  current.description!,
+                                ),
+                                child: Text(
+                                  current.description!,
+                                  maxLines: 3,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color:
+                                            Colors.white.withValues(alpha: 0.86),
+                                        fontSize: 12.5,
+                                        height: 1.4,
+                                      ),
+                                ),
+                              ),
+                            ],
                             if (keywords.isNotEmpty) ...[
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
                               SizedBox(
                                 height: 34,
                                 child: ListView.separated(
@@ -617,9 +733,9 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                       const SizedBox(width: 8),
                                   itemBuilder: (context, idx) {
                                     final kw = keywords[idx];
-                                    final isTopicLead = idx == 0;
+                                    final isExactSubject = idx == 0;
                                     return InkWell(
-                                      borderRadius: BorderRadius.circular(18),
+                                      borderRadius: BorderRadius.circular(8),
                                       onTap: () {
                                         Navigator.of(context).push(
                                           MaterialPageRoute(
@@ -635,48 +751,34 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                           vertical: 6,
                                         ),
                                         decoration: BoxDecoration(
-                                          color: isTopicLead
-                                              ? cs.primaryContainer
-                                              : cs.surfaceContainerHighest
-                                                  .withValues(alpha: 0.75),
+                                          color: isExactSubject
+                                              ? cs.primary
+                                              : Colors.white
+                                                  .withValues(alpha: 0.12),
                                           borderRadius:
-                                              BorderRadius.circular(18),
+                                              BorderRadius.circular(8),
                                           border: Border.all(
-                                            color: isTopicLead
-                                                ? cs.primary.withValues(
-                                                    alpha: 0.45,
-                                                  )
-                                                : cs.outline.withValues(
-                                                    alpha: 0.3,
-                                                  ),
+                                            color: isExactSubject
+                                                ? cs.primary
+                                                : Colors.white
+                                                    .withValues(alpha: 0.24),
                                           ),
                                         ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            if (isTopicLead) ...[
-                                              Icon(
-                                                Icons.auto_awesome_rounded,
-                                                size: 13,
-                                                color: cs.onPrimaryContainer,
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          kw,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelMedium
+                                              ?.copyWith(
+                                                fontWeight: isExactSubject
+                                                    ? FontWeight.w800
+                                                    : FontWeight.w500,
+                                                color: isExactSubject
+                                                    ? cs.onPrimary
+                                                    : Colors.white
+                                                        .withValues(alpha: 0.9),
                                               ),
-                                              const SizedBox(width: 5),
-                                            ],
-                                            Text(
-                                              kw,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .labelMedium
-                                                  ?.copyWith(
-                                                    fontWeight: isTopicLead
-                                                        ? FontWeight.w800
-                                                        : FontWeight.w500,
-                                                    color: isTopicLead
-                                                        ? cs.onPrimaryContainer
-                                                        : cs.onSurfaceVariant,
-                                                  ),
-                                            ),
-                                          ],
                                         ),
                                       ),
                                     );

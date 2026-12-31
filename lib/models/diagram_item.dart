@@ -7,6 +7,7 @@ class DiagramItem {
   final String? sourceAvatarUrl;
   final String? sourceUrl;
   final String topicTitle;
+  final String? englishSubject;
   final List<String> relatedConcepts;
   final String licenseName;
   final String? licenseUrl;
@@ -22,6 +23,7 @@ class DiagramItem {
     this.sourceAvatarUrl,
     this.sourceUrl,
     required this.topicTitle,
+    this.englishSubject,
     this.relatedConcepts = const [],
     required this.licenseName,
     this.licenseUrl,
@@ -29,15 +31,17 @@ class DiagramItem {
     this.description,
   });
 
-  /// Returns keywords with the topic title fixed first, followed by new related
-  /// concepts/terms without duplicates.
+  /// Returns keywords with the exact diagram title/subject fixed first
+  /// (preferring English when available), followed by new related concepts.
   List<String> get orderedKeywords {
     final seen = <String>{};
     final result = <String>[];
-    final topic = topicTitle.trim();
-    if (topic.isNotEmpty) {
-      seen.add(topic.toLowerCase());
-      result.add(topic);
+    final primary = (englishSubject != null && englishSubject!.trim().isNotEmpty)
+        ? englishSubject!.trim()
+        : title.trim();
+    if (primary.isNotEmpty) {
+      seen.add(primary.toLowerCase());
+      result.add(primary);
     }
     for (final concept in relatedConcepts) {
       final clean = concept.trim();

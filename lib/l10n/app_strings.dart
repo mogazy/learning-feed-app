@@ -130,8 +130,9 @@ class AppStrings {
   // الصور (Educational Diagrams & Images)
   String get imagesTitle => isArabic ? 'الصور' : 'Images';
   String get diagramRightsNotice => isArabic
-      ? 'تعود حقوق هذه الصورة إلى مصدرها أو ناشرها الأصلي، وقد تخضع لحقوق الملكية الفكرية أو شروط ترخيص محددة؛ التحميل أو الاستخدام يبقى خاضعاً لحدود الترخيص المسموحة.'
-      : 'Rights to this image belong to its original source or publisher and may be subject to copyright or specific license terms; downloading or reuse remains subject to permitted license limits.';
+      ? 'حقوق الملكية لمصدر الصورة؛ التحميل والاستخدام وفق شروط الترخيص فقط.'
+      : 'Copyright belongs to the image source; download and use only under license terms.';
+  String get resetZoom => isArabic ? 'إعادة الضبط (1x)' : 'Reset Zoom (1x)';
   String diagramSavedToDevice(String path) =>
       isArabic ? 'تم تنزيل الصورة: $path' : 'Image downloaded: $path';
   String get diagramDownloadFailed =>

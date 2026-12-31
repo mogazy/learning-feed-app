@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/content_item.dart';
+import '../models/diagram_item.dart';
+import '../services/diagram_service.dart';
 import '../services/live_feed_service.dart';
 import '../state/app_state.dart';
+import '../utils/text_direction_helper.dart';
 import '../widgets/feed_card.dart';
+import 'diagrams_viewer_screen.dart';
 import 'reader_screen.dart';
 import 'video_player_screen.dart';
 
@@ -15,6 +19,7 @@ class _CategoryEntry {
   final String subtitleEn;
   final IconData icon;
   final ContentType? filterType;
+  final bool isDiagrams;
 
   const _CategoryEntry({
     required this.query,
@@ -24,6 +29,7 @@ class _CategoryEntry {
     required this.subtitleEn,
     required this.icon,
     this.filterType,
+    this.isDiagrams = false,
   });
 }
 
@@ -66,6 +72,15 @@ class CategoriesScreen extends StatelessWidget {
       subtitleEn: 'Open books & downloadable PDFs',
       icon: Icons.menu_book_outlined,
       filterType: ContentType.book,
+    ),
+    _CategoryEntry(
+      query: 'Science Diagrams',
+      titleAr: 'الصور',
+      titleEn: 'Images',
+      subtitleAr: 'مخططات وصور علمية وتعليمية مرخصة',
+      subtitleEn: 'Licensed educational & scientific diagrams',
+      icon: Icons.collections_outlined,
+      isDiagrams: true,
     ),
   ];
 
@@ -207,6 +222,14 @@ class _CategoryTile extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
         onTap: () {
+          if (entry.isDiagrams) {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => _CategoryDiagramsScreen(title: title),
+              ),
+            );
+            return;
+          }
           // Use user's first active interest if available for content-type browsing
           final activeTerms = appState.keywords
               .where((k) => !k.muted)
@@ -388,6 +411,196 @@ class _CategoryFeedScreenState extends State<_CategoryFeedScreen> {
                             ),
                           );
                         },
+                      );
+                    },
+                  ),
+                ),
+    );
+  }
+}
+
+class _CategoryDiagramsScreen extends StatefulWidget {
+  final String title;
+
+  const _CategoryDiagramsScreen({required this.title});
+
+  @override
+  State<_CategoryDiagramsScreen> createState() =>
+      _CategoryDiagramsScreenState();
+}
+
+class _CategoryDiagramsScreenState extends State<_CategoryDiagramsScreen> {
+  List<DiagramSeries> _series = [];
+  bool _loading = true;
+  bool _loadingMore = false;
+  int _page = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(refresh: true);
+  }
+
+  Future<void> _load({required bool refresh}) async {
+    final isArabic = context.read<AppState>().isArabic;
+    if (refresh) {
+      setState(() {
+        _loading = true;
+        _page = 1;
+      });
+      final data = await DiagramService.instance.fetchDiagramSeries(
+        isArabic: isArabic,
+        forceRefresh: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _series = data;
+        _loading = false;
+      });
+    } else {
+      if (_loadingMore) return;
+      setState(() => _loadingMore = true);
+      final more = await DiagramService.instance.fetchMoreSeries(
+        isArabic: isArabic,
+        page: _page++,
+      );
+      if (!mounted) return;
+      final existingIds = _series.map((s) => s.id).toSet();
+      setState(() {
+        _series = [..._series, ...more.where((s) => !existingIds.contains(s.id))];
+        _loadingMore = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>().strings;
+    final cs = Theme.of(context).colorScheme;
+    final entries = <({int seriesIdx, int itemIdx, DiagramItem item})>[];
+    for (var si = 0; si < _series.length; si++) {
+      final valid = DiagramService.instance.filterValidItems(_series[si].items);
+      for (var ii = 0; ii < valid.length; ii++) {
+        entries.add((seriesIdx: si, itemIdx: ii, item: valid[ii]));
+      }
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.title)),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : entries.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(s.noResults),
+                      const SizedBox(height: 12),
+                      OutlinedButton(
+                        onPressed: () => _load(refresh: true),
+                        child: Text(s.retry),
+                      ),
+                    ],
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: () => _load(refresh: true),
+                  child: ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: entries.length + 1,
+                    itemBuilder: (context, index) {
+                      if (index == entries.length) {
+                        return Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: _loadingMore
+                              ? const Center(child: CircularProgressIndicator())
+                              : OutlinedButton(
+                                  onPressed: () => _load(refresh: false),
+                                  child: Text(s.loadMore),
+                                ),
+                        );
+                      }
+                      final entry = entries[index];
+                      final item = entry.item;
+                      return Card(
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => DiagramsViewerScreen(
+                                  seriesList: _series,
+                                  initialSeriesIndex: entry.seriesIdx,
+                                  initialItemIndex: entry.itemIdx,
+                                ),
+                              ),
+                            );
+                          },
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 108,
+                                height: 92,
+                                color: Colors.white,
+                                child: Image.network(
+                                  item.thumbnailUrl ?? item.imageUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) {
+                                    DiagramService.instance
+                                        .markUrlFailed(item.imageUrl);
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                      if (mounted) setState(() {});
+                                    });
+                                    return const SizedBox.shrink();
+                                  },
+                                ),
+                              ),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Directionality(
+                                        textDirection:
+                                            detectTextDirection(item.title),
+                                        child: Text(
+                                          item.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        '${item.sourceName} · ${item.licenseName}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: cs.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       );
                     },
                   ),
