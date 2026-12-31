@@ -3,9 +3,12 @@ import 'package:provider/provider.dart';
 import '../ads/lavexa_ads_config.dart';
 import '../l10n/app_strings.dart';
 import '../models/content_item.dart';
+import '../models/diagram_item.dart';
+import '../services/diagram_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/text_direction_helper.dart';
+import '../widgets/diagrams_strip.dart';
 import '../widgets/feed_card.dart';
 import 'categories_screen.dart';
 import 'my_space_screen.dart';
@@ -222,11 +225,31 @@ class _GoldenCardData {
 class _HomeFeedViewState extends State<_HomeFeedView> {
   final ScrollController _scrollController = ScrollController();
   final Map<String, _GoldenCardData> _goldenCache = {};
+  List<DiagramSeries> _diagramSeries = const [];
+  bool? _diagramLang;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _loadDiagrams(context.read<AppState>().isArabic);
+      }
+    });
+  }
+
+  Future<void> _loadDiagrams(bool isArabic, {bool forceRefresh = false}) async {
+    if (!forceRefresh && _diagramLang == isArabic && _diagramSeries.isNotEmpty) {
+      return;
+    }
+    _diagramLang = isArabic;
+    final series = await DiagramService.instance.fetchDiagramSeries(
+      isArabic: isArabic,
+      forceRefresh: forceRefresh,
+    );
+    if (!mounted || _diagramLang != isArabic) return;
+    setState(() => _diagramSeries = series);
   }
 
   void _onScroll() {
@@ -405,8 +428,19 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
       ],
     }.take(10).toList();
 
+    if (_diagramLang != appState.isArabic) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadDiagrams(appState.isArabic);
+      });
+    }
+
     return RefreshIndicator(
-      onRefresh: () => appState.fetchLiveFeed(refresh: true),
+      onRefresh: () async {
+        await Future.wait([
+          appState.fetchLiveFeed(refresh: true),
+          _loadDiagrams(appState.isArabic, forceRefresh: true),
+        ]);
+      },
       child: ListView.builder(
         controller: _scrollController,
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -441,12 +475,19 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
                   isArabic: appState.isArabic,
                 )
               : null;
+          final showDiagramsStrip =
+              index > 0 && index % 10 == 0 && _diagramSeries.isNotEmpty;
           final showAd =
               index > 0 && index % LavexaAdsConfig.feedAdInterval == 0;
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (index == 0 && _diagramSeries.isNotEmpty)
+                DiagramsStrip(
+                  seriesList: _diagramSeries,
+                  offset: 0,
+                ),
               FeedCard(
                 item: item,
                 onTap: () {
@@ -466,6 +507,11 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
                   offset: index,
                 ),
               if (goldenData != null) _GoldenLearnCard(data: goldenData),
+              if (showDiagramsStrip)
+                DiagramsStrip(
+                  seriesList: _diagramSeries,
+                  offset: index ~/ 10,
+                ),
               if (showAd)
                 LavexaAdSlot(
                   key: ValueKey('feed-ad-$index'),

@@ -127,6 +127,17 @@ class AppStrings {
   String get go => isArabic ? 'انتقال' : 'Go';
   String get close => isArabic ? 'إغلاق' : 'Close';
 
+  // الصور (Educational Diagrams & Images)
+  String get imagesTitle => isArabic ? 'الصور' : 'Images';
+  String get diagramRightsNotice => isArabic
+      ? 'تعود حقوق هذه الصورة إلى مصدرها أو ناشرها الأصلي، وقد تخضع لحقوق الملكية الفكرية أو شروط ترخيص محددة؛ التحميل أو الاستخدام يبقى خاضعاً لحدود الترخيص المسموحة.'
+      : 'Rights to this image belong to its original source or publisher and may be subject to copyright or specific license terms; downloading or reuse remains subject to permitted license limits.';
+  String diagramSavedToDevice(String path) =>
+      isArabic ? 'تم تنزيل الصورة: $path' : 'Image downloaded: $path';
+  String get diagramDownloadFailed =>
+      isArabic ? 'تعذر تنزيل الصورة' : 'Failed to download image';
+  String get viewAllImages => isArabic ? 'عرض الكل' : 'View all';
+
   // My Space Hub & Sub-screens
   String get savedTitle => isArabic ? 'المحفوظات' : 'Saved';
   String get downloadsTitle => isArabic ? 'التنزيلات' : 'Downloads';
