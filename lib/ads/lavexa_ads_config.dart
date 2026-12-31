@@ -89,6 +89,22 @@ class LavexaAdsConfig {
     if (!toggleOn) return false;
     return unitIdFor(placement).isNotEmpty;
   }
+
+  /// Returns the AdMob banner size for a given placement.
+  /// In-content placements use [AdSize.mediumRectangle] for clear visibility;
+  /// footer/menu placements use [AdSize.largeBanner].
+  static AdSize adSizeFor(LavexaAdPlacement placement) {
+    return switch (placement) {
+      LavexaAdPlacement.feedInline ||
+      LavexaAdPlacement.searchInline ||
+      LavexaAdPlacement.readerFooter ||
+      LavexaAdPlacement.categoriesInline =>
+        AdSize.mediumRectangle,
+      LavexaAdPlacement.videoFooter ||
+      LavexaAdPlacement.mySpaceInline =>
+        AdSize.largeBanner,
+    };
+  }
 }
 
 /// Non-intrusive inline AdMob banner slot controlled solely by [LavexaAdsConfig].
@@ -126,7 +142,7 @@ class _LavexaAdSlotState extends State<LavexaAdSlot> {
     try {
       final banner = BannerAd(
         adUnitId: unitId,
-        size: AdSize.banner,
+        size: LavexaAdsConfig.adSizeFor(widget.placement),
         request: const AdRequest(),
         listener: BannerAdListener(
           onAdLoaded: (ad) {
@@ -173,7 +189,7 @@ class _LavexaAdSlotState extends State<LavexaAdSlot> {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       child: Center(
         child: SizedBox(
           width: _bannerAd!.size.width.toDouble(),

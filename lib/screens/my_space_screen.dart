@@ -5,6 +5,7 @@ import '../ads/lavexa_ads_config.dart';
 import '../state/app_state.dart';
 import 'ai_settings_screen.dart';
 import 'filtered_items_screen.dart';
+import 'interests_screen.dart';
 import 'settings_screen.dart';
 
 class MySpaceScreen extends StatelessWidget {
@@ -129,6 +130,17 @@ class MySpaceScreen extends StatelessWidget {
               ),
               const Divider(height: 1),
               _MenuTile(
+                icon: Icons.interests_outlined,
+                title: appState.isArabic ? 'الاهتمامات' : 'Interests',
+                trailingText: '${appState.keywords.length}',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const InterestsScreen(),
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              _MenuTile(
                 icon: Icons.settings_outlined,
                 title: s.settingsTitle,
                 onTap: () => Navigator.of(context).push(
@@ -137,11 +149,15 @@ class MySpaceScreen extends StatelessWidget {
                   ),
                 ),
               ),
+              const Divider(height: 1),
+              _MenuTile(
+                icon: Icons.policy_outlined,
+                title: s.legalTitle,
+                onTap: () => showLegalModal(context, s),
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
-        const _InterestsCard(),
         const SizedBox(height: 16),
         const LavexaAdSlot(
           placement: LavexaAdPlacement.mySpaceInline,
@@ -167,24 +183,21 @@ class MySpaceScreen extends StatelessWidget {
                   ),
             ),
             const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                _SocialIconButton(
-                  icon: Icons.send_rounded,
-                  tooltip: 'Telegram (@mo_gazy)',
+                _SocialTextButton(
+                  label: appState.isArabic ? 'تلجرام' : 'Telegram',
                   url: 'https://t.me/mo_gazy',
                 ),
-                const SizedBox(width: 8),
-                _SocialIconButton(
-                  icon: Icons.camera_alt_outlined,
-                  tooltip: 'Instagram (mo.fh.gazy)',
+                _SocialTextButton(
+                  label: appState.isArabic ? 'إنستغرام' : 'Instagram',
                   url: 'https://instagram.com/mo.fh.gazy',
                 ),
-                const SizedBox(width: 8),
-                _SocialIconButton(
-                  icon: Icons.play_circle_outline_rounded,
-                  tooltip: 'YouTube (@UnderALabcoat)',
+                _SocialTextButton(
+                  label: appState.isArabic ? 'يوتيوب' : 'YouTube',
                   url: 'https://youtube.com/@UnderALabcoat',
                 ),
               ],
@@ -197,129 +210,37 @@ class MySpaceScreen extends StatelessWidget {
   }
 }
 
-class _SocialIconButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
+class _SocialTextButton extends StatelessWidget {
+  final String label;
   final String url;
 
-  const _SocialIconButton({
-    required this.icon,
-    required this.tooltip,
+  const _SocialTextButton({
+    required this.label,
     required this.url,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Semantics(
-      button: true,
-      label: tooltip,
-      child: IconButton(
-        tooltip: tooltip,
-        onPressed: () async {
-          final uri = Uri.parse(url);
-          if (await canLaunchUrl(uri)) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
-          }
-        },
-        icon: Icon(icon, size: 22, color: cs.onSurfaceVariant),
+    return TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: cs.primary,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        minimumSize: Size.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
-    );
-  }
-}
-
-class _InterestsCard extends StatefulWidget {
-  const _InterestsCard();
-
-  @override
-  State<_InterestsCard> createState() => _InterestsCardState();
-}
-
-class _InterestsCardState extends State<_InterestsCard> {
-  final TextEditingController _kwController = TextEditingController();
-
-  @override
-  void dispose() {
-    _kwController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final s = appState.strings;
-    final cs = Theme.of(context).colorScheme;
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              s.keywords,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+      onPressed: () async {
+        final uri = Uri.parse(url);
+        if (await canLaunchUrl(uri)) {
+          await launchUrl(uri, mode: LaunchMode.externalApplication);
+        }
+      },
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+              color: cs.primary,
             ),
-            const SizedBox(height: 6),
-            Text(
-              s.englishInterestsNote,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _kwController,
-                    decoration: InputDecoration(
-                      hintText: s.addKeyword,
-                      isDense: true,
-                    ),
-                    onSubmitted: (_) {
-                      appState.addKeyword(
-                          _kwController.text, _kwController.text);
-                      _kwController.clear();
-                    },
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  onPressed: () {
-                    appState.addKeyword(_kwController.text, _kwController.text);
-                    _kwController.clear();
-                  },
-                  icon: const Icon(Icons.add),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: appState.keywords.map((kw) {
-                final label = appState.isArabic ? kw.termAr : kw.term;
-                return InputChip(
-                  label: Text(
-                    '$label (${kw.weight.toStringAsFixed(1)})',
-                    style: TextStyle(
-                      decoration: kw.muted ? TextDecoration.lineThrough : null,
-                    ),
-                  ),
-                  selected: !kw.muted,
-                  onPressed: () => appState.toggleMuteKeyword(kw),
-                  onDeleted: kw.id != null
-                      ? () => appState.deleteKeyword(kw.id!)
-                      : null,
-                );
-              }).toList(),
-            ),
-          ],
-        ),
       ),
     );
   }

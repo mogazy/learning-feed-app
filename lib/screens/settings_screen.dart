@@ -228,87 +228,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
-          const SizedBox(height: 12),
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              leading: Icon(Icons.policy_outlined, color: cs.primary),
-              title: Text(s.legalTitle),
-              subtitle: Text(
-                s.legalSubtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => _showLegalModal(context, s),
-            ),
-          ),
           const SizedBox(height: 24),
         ],
-      ),
-    );
-  }
-
-  void _showLegalModal(BuildContext context, dynamic s) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.55,
-          minChildSize: 0.35,
-          maxChildSize: 0.85,
-          builder: (ctx, scrollController) => ListView(
-            controller: scrollController,
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            children: [
-              Text(
-                s.legalTitle,
-                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                s.privacyPolicyTitle,
-                style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                s.privacyPolicyBody,
-                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                      height: 1.5,
-                    ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                s.termsDisclaimerTitle,
-                style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                s.termsDisclaimerBody,
-                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                      height: 1.5,
-                    ),
-              ),
-              const SizedBox(height: 20),
-              Align(
-                alignment: AlignmentDirectional.centerEnd,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: Text(s.close),
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -338,4 +259,68 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     );
   }
+}
+
+void showLegalModal(BuildContext context, dynamic s) {
+  showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (ctx) => SafeArea(
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.55,
+        minChildSize: 0.35,
+        maxChildSize: 0.85,
+        builder: (ctx, scrollController) => ListView(
+          controller: scrollController,
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+          children: [
+            Text(
+              s.legalTitle,
+              style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              s.privacyPolicyTitle,
+              style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              s.privacyPolicyBody,
+              style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                    height: 1.5,
+                  ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              s.termsDisclaimerTitle,
+              style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              s.termsDisclaimerBody,
+              style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                    height: 1.5,
+                  ),
+            ),
+            const SizedBox(height: 20),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(s.close),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
