@@ -468,11 +468,29 @@ class _ReaderScreenState extends State<ReaderScreen> {
           data: section,
           selectable: true,
           styleSheet: mdStyle,
+          sizedImageBuilder: (config) {
+            final url = config.uri.toString();
+            if (url.isEmpty) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 260),
+                  child: Image.network(
+                    url,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       );
 
       if (!isParallel || i >= translatedSections.length) {
-        return Container(
+        return RepaintBoundary(
           key: _keyForSection(i),
           child: originalWidget,
         );

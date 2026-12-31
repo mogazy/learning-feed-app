@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../ads/lavexa_ads_config.dart';
 import '../models/content_item.dart';
 import '../models/diagram_item.dart';
@@ -38,15 +39,20 @@ class _SearchScreenState extends State<SearchScreen> {
   int _diagramPage = 1;
   bool _hasMoreDiagrams = true;
   String? _errorMsg;
+  static const String _historyPrefsKey = 'lavexa_search_history';
+  static const int _maxHistoryItems = 25;
+  List<String> _searchHistory = [];
   Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _loadSearchHistory();
     final initial = widget.initialQuery?.trim() ?? '';
     if (initial.isNotEmpty) {
       _controller.text = initial;
+      _saveSearchQuery(initial);
       _runLocalSearch(initial);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -57,6 +63,49 @@ class _SearchScreenState extends State<SearchScreen> {
     } else {
       _runLocalSearch('');
     }
+  }
+
+  Future<void> _loadSearchHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_historyPrefsKey) ?? [];
+    if (mounted) {
+      setState(() => _searchHistory = list);
+    }
+  }
+
+  Future<void> _saveSearchQuery(String raw) async {
+    final q = raw.trim();
+    if (q.length < 2) return;
+    final lower = q.toLowerCase();
+    final updated = [
+      q,
+      ..._searchHistory.where((e) => e.trim().toLowerCase() != lower),
+    ].take(_maxHistoryItems).toList();
+    if (mounted) {
+      setState(() => _searchHistory = updated);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_historyPrefsKey, updated);
+  }
+
+  Future<void> _removeHistoryItem(String query) async {
+    final lower = query.trim().toLowerCase();
+    final updated = _searchHistory
+        .where((e) => e.trim().toLowerCase() != lower)
+        .toList();
+    if (mounted) {
+      setState(() => _searchHistory = updated);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_historyPrefsKey, updated);
+  }
+
+  Future<void> _clearSearchHistory() async {
+    if (mounted) {
+      setState(() => _searchHistory = []);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_historyPrefsKey);
   }
 
   void _onScroll() {
@@ -214,6 +263,10 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _runLiveSearch(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isNotEmpty) {
+      _saveSearchQuery(trimmed);
+    }
     if (_isImagesOnly) {
       await _runDiagramSearch(query);
       return;
@@ -235,8 +288,21 @@ class _SearchScreenState extends State<SearchScreen> {
       } else if (_liveFeed.lastFetchHadNetworkError) {
         appState.reportOffline(true);
       }
+      final seenIds = <String>{};
+      final seenUrls = <String>{};
+      final deduped = <ContentItem>[];
+      for (final item in live) {
+        final normUrl = item.url.trim().toLowerCase();
+        if (seenIds.contains(item.id) ||
+            (normUrl.isNotEmpty && seenUrls.contains(normUrl))) {
+          continue;
+        }
+        seenIds.add(item.id);
+        if (normUrl.isNotEmpty) seenUrls.add(normUrl);
+        deduped.add(item);
+      }
       setState(() {
-        _liveResults = live;
+        _liveResults = deduped;
         _loadingLive = false;
       });
     } catch (e) {
@@ -367,6 +433,66 @@ class _SearchScreenState extends State<SearchScreen> {
               }),
             ),
           ),
+          if (_controller.text.trim().isEmpty && _searchHistory.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.history_rounded,
+                          size: 16, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 6),
+                      Text(
+                        appState.isArabic ? 'سجل البحث' : 'Search History',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              color: cs.onSurfaceVariant,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: _clearSearchHistory,
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        child: Text(
+                          appState.isArabic
+                              ? 'مسح سجل البحث'
+                              : 'Clear history',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: _searchHistory.map((q) {
+                      return InputChip(
+                        label: Text(q, style: const TextStyle(fontSize: 12.5)),
+                        onPressed: () {
+                          _controller.text = q;
+                          _controller.selection = TextSelection.fromPosition(
+                            TextPosition(offset: q.length),
+                          );
+                          _runLocalSearch(q);
+                          _runLiveSearch(q);
+                          if (_filterIndex == 0 || _isImagesOnly) {
+                            _runDiagramSearch(q);
+                          }
+                        },
+                        onDeleted: () => _removeHistoryItem(q),
+                        visualDensity: VisualDensity.compact,
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: ListView(
               controller: _scrollController,
