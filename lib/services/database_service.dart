@@ -192,6 +192,40 @@ class DatabaseService {
         }
       }
     });
+    await pruneExcessFeedCache();
+  }
+
+  /// Caps non-pinned cached feed items to [maxItems] so offline users have recent posts without bloating storage.
+  Future<void> pruneExcessFeedCache({int maxItems = 80}) async {
+    final db = await database;
+    await db.rawDelete('''
+      DELETE FROM content_items
+      WHERE is_saved = 0 AND is_downloaded = 0 AND is_liked = 0
+        AND (notes IS NULL OR notes = '')
+        AND id NOT IN (
+          SELECT id FROM content_items
+          WHERE is_saved = 0 AND is_downloaded = 0 AND is_liked = 0
+            AND (notes IS NULL OR notes = '')
+          ORDER BY rowid DESC
+          LIMIT ?
+        )
+    ''', [maxItems]);
+  }
+
+  /// Cleans browsing history and temporary cache older than [retentionDays].
+  /// Never deletes Downloads, Saved/Bookmarks, Liked, or noted items.
+  Future<void> applyAutoDeletePolicy(int retentionDays) async {
+    if (retentionDays <= 0) return;
+    final db = await database;
+    final cutoff = DateTime.now()
+        .subtract(Duration(days: retentionDays))
+        .toIso8601String();
+    await db.delete(
+      'content_items',
+      where:
+          'is_saved = 0 AND is_downloaded = 0 AND is_liked = 0 AND (notes IS NULL OR notes = "") AND (viewed_at IS NOT NULL AND viewed_at < ?)',
+      whereArgs: [cutoff],
+    );
   }
 
   /// Clears unpinned/non-user-saved feed cache when interests change so fresh items take over.

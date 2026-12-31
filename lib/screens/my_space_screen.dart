@@ -20,6 +20,49 @@ class MySpaceScreen extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Column(
+          children: [
+            Text(
+              'Lavender Supply',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Mo Gazy.محمد فاضل العباسي',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                _SocialTextButton(
+                  label: appState.isArabic ? 'تلجرام' : 'Telegram',
+                  url: 'https://t.me/mo_gazy',
+                ),
+                _SocialTextButton(
+                  label: appState.isArabic ? 'إنستغرام' : 'Instagram',
+                  url: 'https://instagram.com/mo.fh.gazy',
+                ),
+                _SocialTextButton(
+                  label: appState.isArabic ? 'يوتيوب' : 'YouTube',
+                  url: 'https://youtube.com/@UnderALabcoat',
+                ),
+              ],
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+
         // Clickable Editorial Stats Card
         Card(
           child: Padding(
@@ -161,48 +204,6 @@ class MySpaceScreen extends StatelessWidget {
         const SizedBox(height: 16),
         const LavexaAdSlot(
           placement: LavexaAdPlacement.mySpaceInline,
-        ),
-        const SizedBox(height: 16),
-        Column(
-          children: [
-            Text(
-              'محمد فاضل العباسي',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: cs.onSurface,
-                    fontWeight: FontWeight.w700,
-                  ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              'mo gazy • Lavender Supply',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w500,
-                  ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                _SocialTextButton(
-                  label: appState.isArabic ? 'تلجرام' : 'Telegram',
-                  url: 'https://t.me/mo_gazy',
-                ),
-                _SocialTextButton(
-                  label: appState.isArabic ? 'إنستغرام' : 'Instagram',
-                  url: 'https://instagram.com/mo.fh.gazy',
-                ),
-                _SocialTextButton(
-                  label: appState.isArabic ? 'يوتيوب' : 'YouTube',
-                  url: 'https://youtube.com/@UnderALabcoat',
-                ),
-              ],
-            ),
-          ],
         ),
         const SizedBox(height: 12),
       ],

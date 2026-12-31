@@ -103,13 +103,23 @@ class AppTheme {
         displayColor: onSurface,
       ),
       appBarTheme: AppBarTheme(
-        backgroundColor: scaffoldBg,
+        backgroundColor: Color.alphaBlend(
+          accent.withValues(alpha: 0.03),
+          cardBg,
+        ),
         foregroundColor: onSurface,
-        elevation: 0,
-        scrolledUnderElevation: 0.5,
+        elevation: 2,
+        scrolledUnderElevation: 3,
+        shadowColor: Colors.black.withValues(alpha: 0.08),
         surfaceTintColor: Colors.transparent,
         shape: Border(
-          bottom: BorderSide(color: outlineColor.withValues(alpha: 0.6), width: 1),
+          bottom: BorderSide(color: outlineColor.withValues(alpha: 0.7), width: 1),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          elevation: 2,
+          shadowColor: accent.withValues(alpha: 0.3),
         ),
       ),
       cardTheme: CardThemeData(
@@ -142,7 +152,10 @@ class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: cardBg,
+        backgroundColor: Color.alphaBlend(
+          accent.withValues(alpha: 0.03),
+          cardBg,
+        ),
         height: 64,
         elevation: 0,
         indicatorColor: accent.withValues(alpha: 0.12),

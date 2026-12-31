@@ -22,10 +22,12 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
-  static const List<Widget> _pages = [
-    _HomeFeedView(),
-    CategoriesScreen(),
-    MySpaceScreen(),
+  final GlobalKey<_HomeFeedViewState> _homeFeedKey =
+      GlobalKey<_HomeFeedViewState>();
+  late final List<Widget> _pages = [
+    _HomeFeedView(key: _homeFeedKey),
+    const CategoriesScreen(),
+    const MySpaceScreen(),
   ];
 
   @override
@@ -176,33 +178,49 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
           ),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: shellState.currentTabIndex,
-        onDestinationSelected: context.read<AppState>().setTabIndex,
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            selectedIcon: const Icon(Icons.home_rounded),
-            label: s.home,
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: cs.outlineVariant.withValues(alpha: 0.5),
+              width: 1,
+            ),
           ),
-          NavigationDestination(
-            icon: const Icon(Icons.explore_outlined),
-            selectedIcon: const Icon(Icons.explore_rounded),
-            label: s.categories,
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.person_outline_rounded),
-            selectedIcon: const Icon(Icons.person_rounded),
-            label: s.mySpace,
-          ),
-        ],
+        ),
+        child: NavigationBar(
+          selectedIndex: shellState.currentTabIndex,
+          onDestinationSelected: (index) {
+            if (index == 0 && shellState.currentTabIndex == 0) {
+              _homeFeedKey.currentState?.scrollToTopAndRefresh();
+              return;
+            }
+            context.read<AppState>().setTabIndex(index);
+          },
+          destinations: [
+            NavigationDestination(
+              icon: const Icon(Icons.home_outlined),
+              selectedIcon: const Icon(Icons.home_rounded),
+              label: s.home,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.explore_outlined),
+              selectedIcon: const Icon(Icons.explore_rounded),
+              label: s.categories,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.person_outline_rounded),
+              selectedIcon: const Icon(Icons.person_rounded),
+              label: s.mySpace,
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
 class _HomeFeedView extends StatefulWidget {
-  const _HomeFeedView();
+  const _HomeFeedView({super.key});
 
   @override
   State<_HomeFeedView> createState() => _HomeFeedViewState();
@@ -245,6 +263,20 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
       if (!state.loadingMore && !state.feedLoading) {
         state.fetchLiveFeed(loadMore: true);
       }
+    }
+  }
+
+  Future<void> scrollToTopAndRefresh() async {
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    final state = context.read<AppState>();
+    if (!state.feedLoading && !state.loadingMore) {
+      await state.fetchLiveFeed(refresh: true);
     }
   }
 

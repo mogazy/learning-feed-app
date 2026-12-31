@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../services/backup_service.dart';
 import '../state/app_state.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -13,6 +14,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   int _step = 0;
   final TextEditingController _customController = TextEditingController();
   final Set<String> _selected = {};
+  final BackupService _backup = BackupService();
   bool _submitting = false;
 
   static const List<(String, String)> _suggestedTopics = [
@@ -285,10 +287,54 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                               ),
                             ),
                     ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: _submitting
+                          ? null
+                          : () => _restoreFromBackup(appState),
+                      icon: const Icon(Icons.restore_outlined),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      label: Text(
+                        appState.isArabic
+                            ? 'استعادة البيانات من نسخة احتياطية'
+                            : 'Restore from backup file',
+                      ),
+                    ),
                   ],
                 ),
         ),
       ),
     );
+  }
+
+  Future<void> _restoreFromBackup(AppState appState) async {
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      final ok = await _backup.importFromJsonFile();
+      if (!mounted) return;
+      if (ok) {
+        await appState.refreshData();
+        final existing = appState.keywords.map((k) => k.term).toList();
+        if (existing.isNotEmpty) {
+          await appState.completeOnboardingWithInterests(existing);
+        } else {
+          await appState.completeOnboardingWithInterests([
+            appState.isArabic ? 'الذكاء الاصطناعي' : 'Artificial Intelligence',
+          ]);
+        }
+      } else {
+        setState(() => _submitting = false);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _submitting = false);
+      }
+    }
   }
 }
