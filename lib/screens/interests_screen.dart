@@ -86,7 +86,7 @@ class _InterestsScreenState extends State<InterestsScreen> {
                       final label = appState.isArabic ? kw.termAr : kw.term;
                       return InputChip(
                         label: Text(
-                          '$label (${kw.weight.toStringAsFixed(1)})',
+                          label,
                           style: TextStyle(
                             decoration:
                                 kw.muted ? TextDecoration.lineThrough : null,

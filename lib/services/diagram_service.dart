@@ -417,15 +417,16 @@ class DiagramService {
             publisherName: 'Wikimedia Commons · Open Science',
             concepts: isArabic ? t.conceptsAr : t.conceptsEn,
           ).catchError((_) => null),
-        _fetchNasaSeries(
-          id: 'nasa-earth-space',
-          searchQuery: 'solar system earth atmosphere diagram',
-          topicTitle: isArabic ? 'الفضاء وعلوم الأرض' : 'Earth & Space Science',
-          publisherName: 'NASA Image Library',
-          concepts: isArabic
-              ? ['الغلاف المغناطيسي', 'الإشعاع الشمسي', 'المدار الإهليلجي', 'الجاذبية']
-              : ['Magnetosphere', 'Solar Irradiance', 'Orbital Mechanics', 'Albedo'],
-        ).catchError((_) => null),
+        if (initialTopics.any((t) => _isSpaceOrAstronomyText(t.query) || _isSpaceOrAstronomyText(t.topicEn)))
+          _fetchNasaSeries(
+            id: 'nasa-earth-space',
+            searchQuery: 'solar system earth atmosphere diagram',
+            topicTitle: isArabic ? 'الفضاء وعلوم الأرض' : 'Earth & Space Science',
+            publisherName: 'NASA Image Library',
+            concepts: isArabic
+                ? ['الغلاف المغناطيسي', 'الإشعاع الشمسي', 'المدار الإهليلجي', 'الجاذبية']
+                : ['Magnetosphere', 'Solar Irradiance', 'Orbital Mechanics', 'Albedo'],
+          ).catchError((_) => null),
       ];
 
       final results = await Future.wait(futures);
@@ -495,16 +496,17 @@ class DiagramService {
             concepts: isArabic ? t.conceptsAr : t.conceptsEn,
             offset: offset,
           ).catchError((_) => null),
-        _fetchNasaSeries(
-          id: 'nasa-space-p$page',
-          searchQuery: page.isEven ? 'galaxy nebula telescope' : 'earth climate atmosphere',
-          topicTitle: isArabic ? 'الفضاء وعلوم الأرض' : 'Earth & Space Science',
-          publisherName: 'NASA Image Library',
-          concepts: isArabic
-              ? ['السديم الكوني', 'المجال المغناطيسي', 'الطيف الضوئي', 'الغلاف الجوي']
-              : ['Nebula', 'Magnetic Field', 'Optical Spectrum', 'Atmosphere'],
-          page: page + 1,
-        ).catchError((_) => null),
+        if (batch.any((t) => _isSpaceOrAstronomyText(t.query) || _isSpaceOrAstronomyText(t.topicEn)))
+          _fetchNasaSeries(
+            id: 'nasa-space-p$page',
+            searchQuery: page.isEven ? 'galaxy nebula telescope' : 'earth climate atmosphere',
+            topicTitle: isArabic ? 'الفضاء وعلوم الأرض' : 'Earth & Space Science',
+            publisherName: 'NASA Image Library',
+            concepts: isArabic
+                ? ['السديم الكوني', 'المجال المغناطيسي', 'الطيف الضوئي', 'الغلاف الجوي']
+                : ['Nebula', 'Magnetic Field', 'Optical Spectrum', 'Atmosphere'],
+            page: page + 1,
+          ).catchError((_) => null),
       ]);
 
       for (final s in results) {
@@ -593,14 +595,15 @@ class DiagramService {
           concepts: [q, 'Scientific Diagram', 'Educational Reference'],
           offset: (page - 1) * 8,
         ).catchError((_) => null),
-        _fetchNasaSeries(
-          id: 'search-nasa-${q.hashCode}-p$page',
-          searchQuery: q,
-          topicTitle: q,
-          publisherName: 'NASA Image Library',
-          concepts: [q, 'Space Science', 'Imagery'],
-          page: page,
-        ).catchError((_) => null),
+        if (_isSpaceOrAstronomyText(q))
+          _fetchNasaSeries(
+            id: 'search-nasa-${q.hashCode}-p$page',
+            searchQuery: q,
+            topicTitle: q,
+            publisherName: 'NASA Image Library',
+            concepts: [q, 'Space Science', 'Imagery'],
+            page: page,
+          ).catchError((_) => null),
       ]);
       for (final s in live) {
         if (s != null) {
@@ -700,6 +703,17 @@ class DiagramService {
       publisherAvatarUrl: items.first.sourceAvatarUrl,
       items: items,
     );
+  }
+
+  bool _isSpaceOrAstronomyText(String text) {
+    final lower = text.toLowerCase();
+    const spaceTerms = [
+      'space', 'astronomy', 'astrophysics', 'nasa', 'planet', 'galaxy',
+      'nebula', 'solar', 'cosmos', 'universe', 'telescope', 'orbit',
+      'satellite', 'moon', 'mars', 'star', 'exoplanet', 'black hole',
+      'فضاء', 'فلك', 'كوكب', 'مجرة', 'شمس', 'قمر', 'تلسكوب', 'كون', 'مريخ', 'نجم',
+    ];
+    return spaceTerms.any((term) => lower.contains(term));
   }
 
   Future<DiagramSeries?> _fetchNasaSeries({

@@ -36,6 +36,7 @@ class _ChatMessage {
 }
 
 class _ReaderScreenState extends State<ReaderScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final ScrollController _scrollController = ScrollController();
   final TextEditingController _chatController = TextEditingController();
   final LiveFeedService _liveFeed = LiveFeedService();
@@ -641,6 +642,77 @@ class _ReaderScreenState extends State<ReaderScreen> {
         .toList();
 
     return Scaffold(
+      key: _scaffoldKey,
+      endDrawer: Drawer(
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Text(
+                  appState.isArabic ? 'جدول المحتويات' : 'Table of Contents',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: Builder(
+                  builder: (context) {
+                    final entries = _extractTocEntries(
+                      _parallelMode ? originalBody : displayBody,
+                    );
+                    if (entries.isEmpty) {
+                      return Center(
+                        child: Text(
+                          appState.isArabic
+                              ? 'لا توجد عناوين فرعية'
+                              : 'No sections available',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      );
+                    }
+                    return ListView.builder(
+                      itemCount: entries.length,
+                      itemBuilder: (context, index) {
+                        final entry = entries[index];
+                        return ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsetsDirectional.only(
+                            start: 16.0 + (entry.$1 - 1) * 12.0,
+                            end: 16,
+                          ),
+                          title: Text(
+                            entry.$2,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () {
+                            Navigator.of(context).pop();
+                            if (_scrollController.hasClients) {
+                              final max =
+                                  _scrollController.position.maxScrollExtent;
+                              final target =
+                                  (max * (index / entries.length)).clamp(0.0, max);
+                              _scrollController.animateTo(
+                                target,
+                                duration: const Duration(milliseconds: 350),
+                                curve: Curves.easeOutCubic,
+                              );
+                            }
+                          },
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
       appBar: AppBar(
         title: Text(
           currentItem.sourceName,
@@ -1200,11 +1272,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       ),
                     ]
                   : _references.map((ref) {
-                      final rawTitle = ref.title.trim();
-                      final isRawUrl = rawTitle.startsWith('http://') ||
-                          rawTitle.startsWith('https://');
-                      final searchableTitle =
-                          (!isRawUrl && rawTitle.isNotEmpty) ? rawTitle : '';
                       return Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                         child: Column(
@@ -1226,10 +1293,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
                             Wrap(
                               spacing: 8,
                               children: [
-                                if (searchableTitle.isNotEmpty)
+                                if (ref.url != null && ref.url!.isNotEmpty)
                                   OutlinedButton.icon(
-                                    onPressed: () =>
-                                        _openSearchFor(searchableTitle),
+                                    onPressed: () => _openOriginal(ref.url!),
                                     icon: const Icon(
                                       Icons.travel_explore_rounded,
                                       size: 14,
@@ -1396,6 +1462,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               child: Row(
                 children: [
+                  IconButton(
+                    onPressed: () {
+                      if (_scrollController.hasClients) {
+                        _scrollController.animateTo(
+                          0,
+                          duration: const Duration(milliseconds: 350),
+                          curve: Curves.easeOutCubic,
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.vertical_align_top_rounded, size: 20),
+                    tooltip: appState.isArabic ? 'العودة للأعلى' : 'Scroll to Top',
+                  ),
+                  IconButton(
+                    onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+                    icon: const Icon(Icons.toc_rounded, size: 20),
+                    tooltip: appState.isArabic ? 'جدول المحتويات' : 'Table of Contents',
+                  ),
+                  const SizedBox(width: 4),
                   Expanded(
                     child: TextField(
                       controller: _chatController,
