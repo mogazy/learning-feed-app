@@ -70,12 +70,18 @@ class AppState extends ChangeNotifier {
 
   int _currentPage = 1;
 
+  List<DiagramSeries> _diagramSeries = [];
+  bool _diagramsLoading = false;
   List<DiagramItem> _savedDiagrams = [];
   List<DiagramItem> _likedDiagrams = [];
   List<DiagramItem> _downloadedDiagrams = [];
   Set<String> _likedDiagramIds = {};
   Set<String> _savedDiagramIds = {};
   Set<String> _downloadedDiagramIds = {};
+
+  List<DiagramSeries> get diagramSeries =>
+      DiagramService.instance.filterValidSeries(_diagramSeries);
+  bool get diagramsLoading => _diagramsLoading;
 
   int get savedCount =>
       _items.where((e) => e.isSaved).length + _savedDiagrams.length;
@@ -124,6 +130,7 @@ class AppState extends ChangeNotifier {
     await Future.wait([
       _db.clearOldHistory(_historyAutoClearDays),
       checkConnectivity(),
+      loadDiagrams(),
       if (_onboardingComplete) _autoRefreshIfStale(prefs),
     ]);
   }
@@ -186,6 +193,27 @@ class AppState extends ChangeNotifier {
   Future<void> markDiagramDownloaded(DiagramItem item) async {
     await DiagramService.instance.markDownloaded(item);
     await _syncDiagramMarks();
+    notifyListeners();
+  }
+
+  Future<void> loadDiagrams({bool forceRefresh = false}) async {
+    if (_diagramsLoading && !forceRefresh) return;
+    _diagramsLoading = true;
+    notifyListeners();
+    try {
+      final fetched = await DiagramService.instance.fetchDiagramSeries(
+        isArabic: _isArabic,
+        forceRefresh: forceRefresh,
+      );
+      _diagramSeries = fetched;
+    } finally {
+      _diagramsLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void notifyDiagramUrlFailed(DiagramItem item) {
+    DiagramService.instance.markDiagramFailed(item);
     notifyListeners();
   }
 
@@ -323,6 +351,7 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('is_arabic', arabic);
     notifyListeners();
+    await loadDiagrams();
   }
 
   Future<void> completeOnboardingWithInterests(List<String> interests) async {

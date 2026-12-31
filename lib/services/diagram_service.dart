@@ -138,6 +138,19 @@ class DiagramService {
         .toList();
   }
 
+  List<DiagramSeries> filterValidSeries(List<DiagramSeries> seriesList) {
+    return seriesList
+        .map((s) => DiagramSeries(
+              id: s.id,
+              topicTitle: s.topicTitle,
+              publisherName: s.publisherName,
+              publisherAvatarUrl: s.publisherAvatarUrl,
+              items: filterValidItems(s.items),
+            ))
+        .where((s) => s.items.isNotEmpty)
+        .toList();
+  }
+
   Future<void> _ensurePrefs() async {
     if (_prefsLoaded) return;
     final prefs = await SharedPreferences.getInstance();
@@ -620,7 +633,7 @@ class DiagramService {
       '&gsroffset=$offset'
       '&prop=imageinfo'
       '&iiprop=url|extmetadata|mime'
-      '&iiurlwidth=1200',
+      '&iiurlwidth=960',
     );
     final res = await http.get(uri, headers: _headers).timeout(_timeout);
     if (res.statusCode != 200) return null;
@@ -665,7 +678,7 @@ class DiagramService {
           thumbnailUrl: displayUrl,
           sourceName: publisherName,
           sourceAvatarUrl:
-              'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
+              'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/250px-Commons-logo.svg.png',
           sourceUrl: info['descriptionurl'] as String?,
           topicTitle: topicTitle,
           englishSubject: cleanTitle,
@@ -733,7 +746,7 @@ class DiagramService {
           thumbnailUrl: href,
           sourceName: publisherName,
           sourceAvatarUrl:
-              'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/NASA_logo.svg/120px-NASA_logo.svg.png',
+              'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/NASA_logo.svg/250px-NASA_logo.svg.png',
           sourceUrl: 'https://images.nasa.gov/details/$nasaId',
           topicTitle: topicTitle,
           englishSubject: title,
@@ -767,13 +780,14 @@ class DiagramService {
   }
 
   List<DiagramSeries> _curatedFallbackSeries({required bool isArabic}) {
+    const commonsAvatar =
+        'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/250px-Commons-logo.svg.png';
     return [
       DiagramSeries(
         id: 'curated-cell-bio',
         topicTitle: isArabic ? 'علم الأحياء الخلوي' : 'Cell Biology',
         publisherName: 'Wikimedia Commons · Biology',
-        publisherAvatarUrl:
-            'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
+        publisherAvatarUrl: commonsAvatar,
         items: [
           DiagramItem(
             id: 'curated-animal-cell',
@@ -782,12 +796,11 @@ class DiagramService {
                 : 'Animal Cell Structure & Organelles',
             englishSubject: 'Animal Cell Organelles',
             imageUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/Animal_cell_structure_en.svg/1200px-Animal_cell_structure_en.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Animal_cell_structure_en.svg/960px-Animal_cell_structure_en.svg.png',
             thumbnailUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/1/11/Animal_cell_structure_en.svg/600px-Animal_cell_structure_en.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Animal_cell_structure_en.svg/500px-Animal_cell_structure_en.svg.png',
             sourceName: 'Wikimedia Commons · Biology',
-            sourceAvatarUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
+            sourceAvatarUrl: commonsAvatar,
             sourceUrl:
                 'https://commons.wikimedia.org/wiki/File:Animal_cell_structure_en.svg',
             topicTitle: isArabic ? 'علم الأحياء الخلوي' : 'Cell Biology',
@@ -807,12 +820,11 @@ class DiagramService {
                 : 'Mitochondrion Ultrastructure',
             englishSubject: 'Mitochondrion Ultrastructure',
             imageUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Animal_mitochondrion_diagram_en_%28edit%29.svg/1200px-Animal_mitochondrion_diagram_en_%28edit%29.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/Animal_mitochondrion_diagram_en_%28edit%29.svg/960px-Animal_mitochondrion_diagram_en_%28edit%29.svg.png',
             thumbnailUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Animal_mitochondrion_diagram_en_%28edit%29.svg/600px-Animal_mitochondrion_diagram_en_%28edit%29.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0c/Animal_mitochondrion_diagram_en_%28edit%29.svg/500px-Animal_mitochondrion_diagram_en_%28edit%29.svg.png',
             sourceName: 'Wikimedia Commons · Biology',
-            sourceAvatarUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
+            sourceAvatarUrl: commonsAvatar,
             sourceUrl:
                 'https://commons.wikimedia.org/wiki/File:Animal_mitochondrion_diagram_en_(edit).svg',
             topicTitle: isArabic ? 'علم الأحياء الخلوي' : 'Cell Biology',
@@ -832,12 +844,11 @@ class DiagramService {
                 : 'DNA Replication Fork',
             englishSubject: 'DNA Replication Fork',
             imageUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/DNA_replication_en.svg/1200px-DNA_replication_en.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8f/DNA_replication_en.svg/960px-DNA_replication_en.svg.png',
             thumbnailUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/8/8f/DNA_replication_en.svg/600px-DNA_replication_en.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/8/8f/DNA_replication_en.svg/500px-DNA_replication_en.svg.png',
             sourceName: 'Wikimedia Commons · Biology',
-            sourceAvatarUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
+            sourceAvatarUrl: commonsAvatar,
             sourceUrl:
                 'https://commons.wikimedia.org/wiki/File:DNA_replication_en.svg',
             topicTitle: isArabic ? 'علم الأحياء الخلوي' : 'Cell Biology',
@@ -856,8 +867,6 @@ class DiagramService {
         id: 'curated-anatomy-neuro',
         topicTitle: isArabic ? 'التشريح والأعصاب' : 'Neuroanatomy',
         publisherName: 'NIH · Wikimedia Medical',
-        publisherAvatarUrl:
-            'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/NIH_Master_Logo_Vertical_2Color.svg/120px-NIH_Master_Logo_Vertical_2Color.svg.png',
         items: [
           DiagramItem(
             id: 'curated-neuron',
@@ -866,12 +875,10 @@ class DiagramService {
                 : 'Neuron Structure & Synapse',
             englishSubject: 'Neuron Structure',
             imageUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b5/Neuron.svg/1200px-Neuron.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Neuron.svg/960px-Neuron.svg.png',
             thumbnailUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b5/Neuron.svg/600px-Neuron.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b5/Neuron.svg/500px-Neuron.svg.png',
             sourceName: 'NIH · Wikimedia Medical',
-            sourceAvatarUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/NIH_Master_Logo_Vertical_2Color.svg/120px-NIH_Master_Logo_Vertical_2Color.svg.png',
             sourceUrl: 'https://commons.wikimedia.org/wiki/File:Neuron.svg',
             topicTitle: isArabic ? 'التشريح والأعصاب' : 'Neuroanatomy',
             relatedConcepts: isArabic
@@ -890,12 +897,10 @@ class DiagramService {
                 : 'Human Heart Chambers & Valves',
             englishSubject: 'Human Heart Anatomy',
             imageUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Diagram_of_the_human_heart_%28cropped%29.svg/1200px-Diagram_of_the_human_heart_%28cropped%29.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Diagram_of_the_human_heart_%28cropped%29.svg/960px-Diagram_of_the_human_heart_%28cropped%29.svg.png',
             thumbnailUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/e/e5/Diagram_of_the_human_heart_%28cropped%29.svg/600px-Diagram_of_the_human_heart_%28cropped%29.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e5/Diagram_of_the_human_heart_%28cropped%29.svg/500px-Diagram_of_the_human_heart_%28cropped%29.svg.png',
             sourceName: 'NIH · Wikimedia Medical',
-            sourceAvatarUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/c/c8/NIH_Master_Logo_Vertical_2Color.svg/120px-NIH_Master_Logo_Vertical_2Color.svg.png',
             sourceUrl:
                 'https://commons.wikimedia.org/wiki/File:Diagram_of_the_human_heart_(cropped).svg',
             topicTitle: isArabic ? 'التشريح والأعصاب' : 'Neuroanatomy',
@@ -914,8 +919,7 @@ class DiagramService {
         id: 'curated-physics-optics',
         topicTitle: isArabic ? 'الفيزياء والبصريات' : 'Physics & Optics',
         publisherName: 'Open Science · Physics',
-        publisherAvatarUrl:
-            'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
+        publisherAvatarUrl: commonsAvatar,
         items: [
           DiagramItem(
             id: 'curated-em-spectrum',
@@ -924,12 +928,11 @@ class DiagramService {
                 : 'Electromagnetic Spectrum',
             englishSubject: 'Electromagnetic Spectrum',
             imageUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/EM_Spectrum_Properties_edit.svg/1200px-EM_Spectrum_Properties_edit.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/EM_Spectrum_Properties_edit.svg/960px-EM_Spectrum_Properties_edit.svg.png',
             thumbnailUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/c/cf/EM_Spectrum_Properties_edit.svg/600px-EM_Spectrum_Properties_edit.svg.png',
+                'https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/EM_Spectrum_Properties_edit.svg/500px-EM_Spectrum_Properties_edit.svg.png',
             sourceName: 'Open Science · Physics',
-            sourceAvatarUrl:
-                'https://upload.wikimedia.org/wikipedia/commons/thumb/4/4a/Commons-logo.svg/120px-Commons-logo.svg.png',
+            sourceAvatarUrl: commonsAvatar,
             sourceUrl:
                 'https://commons.wikimedia.org/wiki/File:EM_Spectrum_Properties_edit.svg',
             topicTitle: isArabic ? 'الفيزياء والبصريات' : 'Physics & Optics',

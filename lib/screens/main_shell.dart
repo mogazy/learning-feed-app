@@ -3,8 +3,6 @@ import 'package:provider/provider.dart';
 import '../ads/lavexa_ads_config.dart';
 import '../l10n/app_strings.dart';
 import '../models/content_item.dart';
-import '../models/diagram_item.dart';
-import '../services/diagram_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/text_direction_helper.dart';
@@ -225,31 +223,18 @@ class _GoldenCardData {
 class _HomeFeedViewState extends State<_HomeFeedView> {
   final ScrollController _scrollController = ScrollController();
   final Map<String, _GoldenCardData> _goldenCache = {};
-  List<DiagramSeries> _diagramSeries = const [];
-  bool? _diagramLang;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _loadDiagrams(context.read<AppState>().isArabic);
+      if (!mounted) return;
+      final state = context.read<AppState>();
+      if (state.diagramSeries.isEmpty && !state.diagramsLoading) {
+        state.loadDiagrams();
       }
     });
-  }
-
-  Future<void> _loadDiagrams(bool isArabic, {bool forceRefresh = false}) async {
-    if (!forceRefresh && _diagramLang == isArabic && _diagramSeries.isNotEmpty) {
-      return;
-    }
-    _diagramLang = isArabic;
-    final series = await DiagramService.instance.fetchDiagramSeries(
-      isArabic: isArabic,
-      forceRefresh: forceRefresh,
-    );
-    if (!mounted || _diagramLang != isArabic) return;
-    setState(() => _diagramSeries = series);
   }
 
   void _onScroll() {
@@ -358,6 +343,7 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
     final appState = context.watch<AppState>();
     final s = appState.strings;
     final feed = appState.recommendedFeed;
+    final diagramSeries = appState.diagramSeries;
 
     if (appState.feedLoading && feed.isEmpty) {
       return Center(
@@ -379,21 +365,38 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
 
     if (feed.isEmpty) {
       return RefreshIndicator(
-        onRefresh: () => appState.fetchLiveFeed(refresh: true),
+        onRefresh: () async {
+          await Future.wait([
+            appState.fetchLiveFeed(refresh: true),
+            appState.loadDiagrams(forceRefresh: true),
+          ]);
+        },
         child: ListView(
-          padding: const EdgeInsets.all(32),
+          padding: const EdgeInsets.symmetric(vertical: 12),
           children: [
-            const SizedBox(height: 80),
-            Icon(
-              Icons.auto_stories_outlined,
-              size: 56,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              s.emptyFeed,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge,
+            if (diagramSeries.isNotEmpty)
+              DiagramsStrip(
+                seriesList: diagramSeries,
+                offset: 0,
+              ),
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                children: [
+                  const SizedBox(height: 48),
+                  Icon(
+                    Icons.auto_stories_outlined,
+                    size: 56,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    s.emptyFeed,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -428,17 +431,11 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
       ],
     }.take(10).toList();
 
-    if (_diagramLang != appState.isArabic) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _loadDiagrams(appState.isArabic);
-      });
-    }
-
     return RefreshIndicator(
       onRefresh: () async {
         await Future.wait([
           appState.fetchLiveFeed(refresh: true),
-          _loadDiagrams(appState.isArabic, forceRefresh: true),
+          appState.loadDiagrams(forceRefresh: true),
         ]);
       },
       child: ListView.builder(
@@ -476,16 +473,16 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
                 )
               : null;
           final showDiagramsStrip =
-              index > 0 && index % 10 == 0 && _diagramSeries.isNotEmpty;
+              index > 0 && index % 10 == 0 && diagramSeries.isNotEmpty;
           final showAd =
               index > 0 && index % LavexaAdsConfig.feedAdInterval == 0;
 
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (index == 0 && _diagramSeries.isNotEmpty)
+              if (index == 0 && diagramSeries.isNotEmpty)
                 DiagramsStrip(
-                  seriesList: _diagramSeries,
+                  seriesList: diagramSeries,
                   offset: 0,
                 ),
               FeedCard(
@@ -509,7 +506,7 @@ class _HomeFeedViewState extends State<_HomeFeedView> {
               if (goldenData != null) _GoldenLearnCard(data: goldenData),
               if (showDiagramsStrip)
                 DiagramsStrip(
-                  seriesList: _diagramSeries,
+                  seriesList: diagramSeries,
                   offset: index ~/ 10,
                 ),
               if (showAd)

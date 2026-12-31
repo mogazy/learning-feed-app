@@ -135,13 +135,23 @@ class DiagramsStrip extends StatelessWidget {
                             child: Image.network(
                               previewUrl,
                               fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Center(
-                                child: Icon(
-                                  Icons.image_outlined,
-                                  color: cs.onSurfaceVariant,
-                                  size: 26,
-                                ),
-                              ),
+                              errorBuilder: (_, _, _) {
+                                WidgetsBinding.instance
+                                    .addPostFrameCallback((_) {
+                                  if (context.mounted) {
+                                    context
+                                        .read<AppState>()
+                                        .notifyDiagramUrlFailed(item);
+                                  }
+                                });
+                                return Center(
+                                  child: Icon(
+                                    Icons.image_outlined,
+                                    color: cs.onSurfaceVariant,
+                                    size: 26,
+                                  ),
+                                );
+                              },
                             ),
                           ),
                         ),

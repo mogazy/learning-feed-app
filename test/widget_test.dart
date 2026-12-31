@@ -149,6 +149,47 @@ void main() {
     await DiagramService.instance.clearAllMarks();
   });
 
+  test('DiagramService.filterValidSeries keeps valid diagrams when one fails', () {
+    const broken = DiagramItem(
+      id: 'series-broken-1',
+      title: 'Broken',
+      imageUrl: 'https://example.org/series-broken.png',
+      sourceName: 'Test',
+      topicTitle: 'Test',
+      licenseName: 'Public Domain',
+      allowsDownload: true,
+    );
+    const valid = DiagramItem(
+      id: 'series-valid-1',
+      title: 'Valid',
+      imageUrl: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/4/48/Animal_cell_structure_en.svg/960px-Animal_cell_structure_en.svg.png',
+      sourceName: 'Test',
+      topicTitle: 'Test',
+      licenseName: 'Public Domain',
+      allowsDownload: true,
+    );
+
+    DiagramService.instance.markDiagramFailed(broken);
+    final filtered = DiagramService.instance.filterValidSeries([
+      const DiagramSeries(
+        id: 's1',
+        topicTitle: 'Broken Only',
+        publisherName: 'Test',
+        items: [broken],
+      ),
+      const DiagramSeries(
+        id: 's2',
+        topicTitle: 'Mixed',
+        publisherName: 'Test',
+        items: [broken, valid],
+      ),
+    ]);
+
+    expect(filtered.length, 1);
+    expect(filtered.first.id, 's2');
+    expect(filtered.first.items.map((e) => e.id).toList(), ['series-valid-1']);
+  });
+
   test('AppStrings exposes الصور title and concise Arabic rights notice', () {
     const s = AppStrings(true);
     expect(s.imagesTitle, 'الصور');
