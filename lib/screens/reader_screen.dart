@@ -217,7 +217,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _restoreScroll(savedOffset);
   }
 
+  String _cleanMarkdownText(String raw) {
+    return raw
+        .replaceAll(RegExp(r'[\u200B-\u200D\uFEFF]'), '')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+  }
+
+  String? _cachedTocSource;
+  List<(int index, String title, bool isSub)> _cachedTocEntries = [];
+
   List<(int index, String title, bool isSub)> _extractTocEntries(String markdown) {
+    if (_cachedTocSource == markdown) return _cachedTocEntries;
     final sections = markdown.split(RegExp(r'\n(?=#{2,3} )'));
     final entries = <(int, String, bool)>[];
     for (int i = 0; i < sections.length; i++) {
@@ -230,6 +241,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
         entries.add((i, firstLine.substring(3).trim(), false));
       }
     }
+    _cachedTocSource = markdown;
+    _cachedTocEntries = entries;
     return entries;
   }
 
@@ -451,7 +464,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
     );
 
-    final rawSections = markdownText.split(RegExp(r'\n(?=#{2,3} )'));
+    final cleanedText = _cleanMarkdownText(markdownText);
+    final rawSections = cleanedText.split(RegExp(r'\n(?=#{2,3} )'));
     final translatedSections = parallelTranslatedMarkdown != null
         ? parallelTranslatedMarkdown.split(RegExp(r'\n(?=#{2,3} )'))
         : const <String>[];
@@ -699,7 +713,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         return ListTile(
                           dense: true,
                           contentPadding: EdgeInsetsDirectional.only(
-                            start: 16.0 + (entry.$1 - 1) * 12.0,
+                            start: entry.$3 ? 28.0 : 16.0,
                             end: 16,
                           ),
                           title: Text(
@@ -1463,87 +1477,101 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ],
         ),
       ),
-      bottomNavigationBar: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-        ),
-        child: Container(
-          decoration: BoxDecoration(
-            color: cs.surface,
-            border: Border(
-              top: BorderSide(color: cs.outline.withValues(alpha: 0.6)),
-            ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          border: Border(
+            top: BorderSide(color: cs.outline.withValues(alpha: 0.6)),
           ),
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () {
-                      if (_scrollController.hasClients) {
-                        _scrollController.animateTo(
-                          0,
-                          duration: const Duration(milliseconds: 350),
-                          curve: Curves.easeOutCubic,
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.vertical_align_top_rounded, size: 20),
-                    tooltip: appState.isArabic ? 'العودة للأعلى' : 'Scroll to Top',
-                  ),
-                  IconButton(
-                    onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
-                    icon: const Icon(Icons.toc_rounded, size: 20),
-                    tooltip: appState.isArabic ? 'جدول المحتويات' : 'Table of Contents',
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: TextField(
-                      controller: _chatController,
-                      textInputAction: TextInputAction.send,
-                      minLines: 1,
-                      maxLines: 3,
-                      onSubmitted: (_) => _sendChatQuestion(currentItem),
-                      decoration: InputDecoration(
-                        hintText: s.askAiHint,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                TextButton.icon(
+                  onPressed: () {
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      builder: (ctx) => Padding(
+                        padding: EdgeInsets.only(
+                          left: 16,
+                          right: 16,
+                          top: 16,
+                          bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
                         ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide(
-                            color: cs.outline.withValues(alpha: 0.6),
-                          ),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(22),
-                          borderSide: BorderSide(
-                            color: cs.outline.withValues(alpha: 0.5),
-                          ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _chatController,
+                                autofocus: true,
+                                textInputAction: TextInputAction.send,
+                                minLines: 1,
+                                maxLines: 3,
+                                onSubmitted: (_) {
+                                  Navigator.of(ctx).pop();
+                                  _sendChatQuestion(currentItem);
+                                },
+                                decoration: InputDecoration(
+                                  hintText: s.askAiHint,
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(22),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton.filled(
+                              onPressed: _chatLoading
+                                  ? null
+                                  : () {
+                                      Navigator.of(ctx).pop();
+                                      _sendChatQuestion(currentItem);
+                                    },
+                              icon: const Icon(Icons.send_rounded, size: 19),
+                              tooltip: s.askAiTitle,
+                            ),
+                          ],
                         ),
                       ),
-                    ),
+                    );
+                  },
+                  icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                  label: const Text(
+                    'AI',
+                    style: TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
-                    onPressed: _chatLoading
-                        ? null
-                        : () => _sendChatQuestion(currentItem),
-                    icon: _chatLoading
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.send_rounded, size: 19),
-                    tooltip: s.askAiTitle,
+                ),
+                TextButton(
+                  onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+                  child: Text(
+                    appState.isArabic ? 'جدول المحتويات' : 'Table of Contents',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                ],
-              ),
+                ),
+                IconButton(
+                  onPressed: () {
+                    if (_scrollController.hasClients) {
+                      _scrollController.animateTo(
+                        0,
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 26),
+                  tooltip: appState.isArabic ? 'العودة للأعلى' : 'Scroll to Top',
+                ),
+              ],
             ),
           ),
         ),
