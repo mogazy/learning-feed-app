@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../ads/lavexa_ads_config.dart';
 import '../state/app_state.dart';
 import 'ai_settings_screen.dart';
 import 'filtered_items_screen.dart';
@@ -138,29 +140,187 @@ class MySpaceScreen extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 16),
+        const _InterestsCard(),
+        const SizedBox(height: 16),
+        const LavexaAdSlot(
+          placement: LavexaAdPlacement.mySpaceInline,
+        ),
+        const SizedBox(height: 16),
         Column(
           children: [
             Text(
-              'من تطوير Lavender Supply',
+              'محمد فاضل العباسي',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurface,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'mo gazy • Lavender Supply',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: cs.onSurfaceVariant,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              'محمد فاضل العباسي',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant.withValues(alpha: 0.85),
-                  ),
+            const SizedBox(height: 8),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _SocialIconButton(
+                  icon: Icons.send_rounded,
+                  tooltip: 'Telegram (@mo_gazy)',
+                  url: 'https://t.me/mo_gazy',
+                ),
+                const SizedBox(width: 8),
+                _SocialIconButton(
+                  icon: Icons.camera_alt_outlined,
+                  tooltip: 'Instagram (mo.fh.gazy)',
+                  url: 'https://instagram.com/mo.fh.gazy',
+                ),
+                const SizedBox(width: 8),
+                _SocialIconButton(
+                  icon: Icons.play_circle_outline_rounded,
+                  tooltip: 'YouTube (@UnderALabcoat)',
+                  url: 'https://youtube.com/@UnderALabcoat',
+                ),
+              ],
             ),
           ],
         ),
         const SizedBox(height: 12),
       ],
+    );
+  }
+}
+
+class _SocialIconButton extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final String url;
+
+  const _SocialIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.url,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: IconButton(
+        tooltip: tooltip,
+        onPressed: () async {
+          final uri = Uri.parse(url);
+          if (await canLaunchUrl(uri)) {
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+          }
+        },
+        icon: Icon(icon, size: 22, color: cs.onSurfaceVariant),
+      ),
+    );
+  }
+}
+
+class _InterestsCard extends StatefulWidget {
+  const _InterestsCard();
+
+  @override
+  State<_InterestsCard> createState() => _InterestsCardState();
+}
+
+class _InterestsCardState extends State<_InterestsCard> {
+  final TextEditingController _kwController = TextEditingController();
+
+  @override
+  void dispose() {
+    _kwController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = context.watch<AppState>();
+    final s = appState.strings;
+    final cs = Theme.of(context).colorScheme;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.keywords,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              s.englishInterestsNote,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _kwController,
+                    decoration: InputDecoration(
+                      hintText: s.addKeyword,
+                      isDense: true,
+                    ),
+                    onSubmitted: (_) {
+                      appState.addKeyword(
+                          _kwController.text, _kwController.text);
+                      _kwController.clear();
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
+                  onPressed: () {
+                    appState.addKeyword(_kwController.text, _kwController.text);
+                    _kwController.clear();
+                  },
+                  icon: const Icon(Icons.add),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: appState.keywords.map((kw) {
+                final label = appState.isArabic ? kw.termAr : kw.term;
+                return InputChip(
+                  label: Text(
+                    '$label (${kw.weight.toStringAsFixed(1)})',
+                    style: TextStyle(
+                      decoration: kw.muted ? TextDecoration.lineThrough : null,
+                    ),
+                  ),
+                  selected: !kw.muted,
+                  onPressed: () => appState.toggleMuteKeyword(kw),
+                  onDeleted: kw.id != null
+                      ? () => appState.deleteKeyword(kw.id!)
+                      : null,
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

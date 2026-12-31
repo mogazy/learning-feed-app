@@ -10,6 +10,7 @@ import '../models/content_item.dart';
 import '../services/live_feed_service.dart';
 import '../state/app_state.dart';
 import '../utils/text_direction_helper.dart';
+import 'ai_settings_screen.dart';
 import 'image_viewer_screen.dart';
 import 'search_screen.dart';
 
@@ -950,10 +951,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   const SizedBox(height: 6),
                   TextButton(
                     onPressed: () {
-                      Navigator.of(context).popUntil((r) => r.isFirst);
-                      appState.setTabIndex(2);
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const AiSettingsScreen(),
+                        ),
+                      );
                     },
-                    child: Text(s.goToSettings),
+                    child: Text(s.goToAiAssistant),
                   ),
                 ],
               ),
@@ -1027,6 +1031,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                 ),
                       ),
                     ],
+                  ),
+                  LavexaAdSlot(
+                    placement: LavexaAdPlacement.readerFooter,
+                    isArabic: appState.isArabic,
                   ),
                   if (tocEntries.length >= 2) ...[
                     const SizedBox(height: 10),
@@ -1265,11 +1273,6 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       );
                     }).toList(),
             ),
-          ),
-
-          LavexaAdSlot(
-            placement: LavexaAdPlacement.readerFooter,
-            isArabic: appState.isArabic,
           ),
 
           if (_chatMessages.isNotEmpty) ...[

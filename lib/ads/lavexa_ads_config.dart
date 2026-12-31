@@ -8,6 +8,8 @@ enum LavexaAdPlacement {
   searchInline,
   readerFooter,
   videoFooter,
+  categoriesInline,
+  mySpaceInline,
 }
 
 /// SINGLE CENTRAL ADS CONFIGURATION FILE FOR LAVEXA.
@@ -30,6 +32,8 @@ class LavexaAdsConfig {
   static const bool showSearchBanner = true;
   static const bool showReaderFooterBanner = true;
   static const bool showVideoFooterBanner = true;
+  static const bool showCategoriesBanner = true;
+  static const bool showMySpaceBanner = true;
 
   /// Insert an inline feed ad slot every N vertical feed items (when enabled).
   static const int feedAdInterval = 10;
@@ -49,6 +53,8 @@ class LavexaAdsConfig {
   static const String searchBannerUnitId = '';
   static const String readerFooterUnitId = '';
   static const String videoFooterUnitId = '';
+  static const String categoriesBannerUnitId = '';
+  static const String mySpaceBannerUnitId = '';
 
   /// Returns the active AdMob unit ID for a given placement, or empty string.
   static String unitIdFor(LavexaAdPlacement placement) {
@@ -62,6 +68,10 @@ class LavexaAdsConfig {
         return readerFooterUnitId.trim();
       case LavexaAdPlacement.videoFooter:
         return videoFooterUnitId.trim();
+      case LavexaAdPlacement.categoriesInline:
+        return categoriesBannerUnitId.trim();
+      case LavexaAdPlacement.mySpaceInline:
+        return mySpaceBannerUnitId.trim();
     }
   }
 
@@ -73,6 +83,8 @@ class LavexaAdsConfig {
       LavexaAdPlacement.searchInline => showSearchBanner,
       LavexaAdPlacement.readerFooter => showReaderFooterBanner,
       LavexaAdPlacement.videoFooter => showVideoFooterBanner,
+      LavexaAdPlacement.categoriesInline => showCategoriesBanner,
+      LavexaAdPlacement.mySpaceInline => showMySpaceBanner,
     };
     if (!toggleOn) return false;
     return unitIdFor(placement).isNotEmpty;
@@ -161,7 +173,7 @@ class _LavexaAdSlotState extends State<LavexaAdSlot> {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Center(
         child: SizedBox(
           width: _bannerAd!.size.width.toDouble(),

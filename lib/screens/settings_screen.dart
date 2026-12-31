@@ -12,14 +12,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final TextEditingController _kwController = TextEditingController();
   final BackupService _backup = BackupService();
-
-  @override
-  void dispose() {
-    _kwController.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -183,81 +176,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Keywords / Interests (automatically refreshes live Home feed on edit)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(s.keywords,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          )),
-                  const SizedBox(height: 6),
-                  Text(
-                    s.englishInterestsNote,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cs.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _kwController,
-                          decoration: InputDecoration(
-                            hintText: s.addKeyword,
-                            isDense: true,
-                          ),
-                          onSubmitted: (_) {
-                            appState.addKeyword(
-                                _kwController.text, _kwController.text);
-                            _kwController.clear();
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filledTonal(
-                        onPressed: () {
-                          appState.addKeyword(
-                              _kwController.text, _kwController.text);
-                          _kwController.clear();
-                        },
-                        icon: const Icon(Icons.add),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: appState.keywords.map((kw) {
-                      final label = appState.isArabic ? kw.termAr : kw.term;
-                      return InputChip(
-                        label: Text(
-                          '$label (${kw.weight.toStringAsFixed(1)})',
-                          style: TextStyle(
-                            decoration:
-                                kw.muted ? TextDecoration.lineThrough : null,
-                          ),
-                        ),
-                        selected: !kw.muted,
-                        onPressed: () => appState.toggleMuteKeyword(kw),
-                        onDeleted: kw.id != null
-                            ? () => appState.deleteKeyword(kw.id!)
-                            : null,
-                      );
-                    }).toList(),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-
           // Storage & JSON Backup/Restore
           Card(
             child: Padding(
@@ -310,8 +228,87 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              leading: Icon(Icons.policy_outlined, color: cs.primary),
+              title: Text(s.legalTitle),
+              subtitle: Text(
+                s.legalSubtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _showLegalModal(context, s),
+            ),
+          ),
           const SizedBox(height: 24),
         ],
+      ),
+    );
+  }
+
+  void _showLegalModal(BuildContext context, dynamic s) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.55,
+          minChildSize: 0.35,
+          maxChildSize: 0.85,
+          builder: (ctx, scrollController) => ListView(
+            controller: scrollController,
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            children: [
+              Text(
+                s.legalTitle,
+                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                s.privacyPolicyTitle,
+                style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                s.privacyPolicyBody,
+                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                      height: 1.5,
+                    ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                s.termsDisclaimerTitle,
+                style: Theme.of(ctx).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                s.termsDisclaimerBody,
+                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                      height: 1.5,
+                    ),
+              ),
+              const SizedBox(height: 20),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(s.close),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -87,7 +87,8 @@ class AppStrings {
   String get summarize => isArabic ? 'تلخيص' : 'Summarize';
   String get explainSimply => isArabic ? 'شرح مبسط' : 'Explain Simply';
   String get aiAssistant => isArabic ? 'المساعد الذكي' : 'AI Assistant';
-  String get goToSettings => isArabic ? 'الذهاب للإعدادات' : 'Go to Settings';
+  String get goToAiAssistant =>
+      isArabic ? 'الذهاب للمساعد الذكي' : 'Go to AI Assistant';
   String get missingKeyError => isArabic
       ? 'لم يتم إعداد مفتاح API. أضف مفتاحك في المساعد الذكي.'
       : 'API key is missing. Add your key in AI Assistant.';
@@ -171,4 +172,20 @@ class AppStrings {
       : 'This will erase all saved items, downloads, history, and cached summaries.';
   String get cancel => isArabic ? 'إلغاء' : 'Cancel';
   String get delete => isArabic ? 'حذف' : 'Delete';
+  String get legalTitle => isArabic
+      ? 'الشروط وإخلاء المسؤولية والخصوصية'
+      : 'Terms, Disclaimer & Privacy';
+  String get legalSubtitle => isArabic
+      ? 'التخزين المحلي، إعلانات AdMob، وحقوق المصادر'
+      : 'Local storage, AdMob ads, and source licenses';
+  String get privacyPolicyTitle =>
+      isArabic ? 'سياسة الخصوصية' : 'Privacy Policy';
+  String get privacyPolicyBody => isArabic
+      ? 'يتم تخزين بياناتك وتفضيلاتك ومحفوظاتك ومفاتيح API محلياً على جهازك فقط. يستخدم التطبيق خدمة Google AdMob لعرض الإعلانات، والتي قد تعالج بيانات تقنية أساسية وفق سياسات Google.'
+      : 'Your data, preferences, saved items, and API keys are stored locally on your device only. The app uses Google AdMob to serve ads, which may process basic technical data in accordance with Google policies.';
+  String get termsDisclaimerTitle =>
+      isArabic ? 'شروط الاستخدام وإخلاء المسؤولية' : 'Terms & Disclaimer';
+  String get termsDisclaimerBody => isArabic
+      ? 'هذا التطبيق مخصص للأغراض التعليمية فقط. تحتفظ الرسوم التوضيحية والمصادر الخارجية بملكيتها الأصلية وقواعد ترخيصها (مثل Public Domain وCC BY-SA وغيرها). لا يتحمل التطبيق مسؤولية تعطل الروابط الخارجية أو أي استخدام خارج نطاق التراخيص.'
+      : 'This app is for educational purposes only. External diagrams and sources retain their original ownership and license terms (such as Public Domain, CC BY-SA, etc.). The app is not responsible for external link outages or misuse outside license terms.';
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../ads/lavexa_ads_config.dart';
 import '../models/content_item.dart';
 import '../models/diagram_item.dart';
 import '../services/diagram_service.dart';
@@ -400,17 +401,27 @@ class _CategoryFeedScreenState extends State<_CategoryFeedScreen> {
                         );
                       }
                       final item = _items[index];
-                      return FeedCard(
-                        item: item,
-                        onTap: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => item.type.isYouTube
-                                  ? VideoPlayerScreen(item: item)
-                                  : ReaderScreen(item: item),
+                      final showAd = index == 2 || (index > 2 && (index - 2) % 7 == 0);
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          FeedCard(
+                            item: item,
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => item.type.isYouTube
+                                      ? VideoPlayerScreen(item: item)
+                                      : ReaderScreen(item: item),
+                                ),
+                              );
+                            },
+                          ),
+                          if (showAd)
+                            const LavexaAdSlot(
+                              placement: LavexaAdPlacement.categoriesInline,
                             ),
-                          );
-                        },
+                        ],
                       );
                     },
                   ),
