@@ -52,6 +52,49 @@ class DiagramItem {
     }
     return result;
   }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'title': title,
+      'imageUrl': imageUrl,
+      'thumbnailUrl': thumbnailUrl,
+      'sourceName': sourceName,
+      'sourceAvatarUrl': sourceAvatarUrl,
+      'sourceUrl': sourceUrl,
+      'topicTitle': topicTitle,
+      'englishSubject': englishSubject,
+      'relatedConcepts': relatedConcepts,
+      'licenseName': licenseName,
+      'licenseUrl': licenseUrl,
+      'allowsDownload': allowsDownload,
+      'description': description,
+    };
+  }
+
+  factory DiagramItem.fromJson(Map<String, dynamic> json) {
+    final rawConcepts = json['relatedConcepts'];
+    final concepts = rawConcepts is List
+        ? rawConcepts.map((e) => e.toString()).toList()
+        : const <String>[];
+
+    return DiagramItem(
+      id: json['id'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      imageUrl: json['imageUrl'] as String? ?? '',
+      thumbnailUrl: json['thumbnailUrl'] as String?,
+      sourceName: json['sourceName'] as String? ?? '',
+      sourceAvatarUrl: json['sourceAvatarUrl'] as String?,
+      sourceUrl: json['sourceUrl'] as String?,
+      topicTitle: json['topicTitle'] as String? ?? '',
+      englishSubject: json['englishSubject'] as String?,
+      relatedConcepts: concepts,
+      licenseName: json['licenseName'] as String? ?? '',
+      licenseUrl: json['licenseUrl'] as String?,
+      allowsDownload: json['allowsDownload'] as bool? ?? false,
+      description: json['description'] as String?,
+    );
+  }
 }
 
 class DiagramSeries {

@@ -5,6 +5,7 @@ import 'package:osool/models/content_item.dart';
 import 'package:osool/models/diagram_item.dart';
 import 'package:osool/services/diagram_service.dart';
 import 'package:osool/utils/text_direction_helper.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('detectTextDirection detects Arabic as RTL and English as LTR', () {
@@ -58,6 +59,34 @@ void main() {
     );
   });
 
+  test('DiagramItem serializes and deserializes cleanly via JSON', () {
+    const diagram = DiagramItem(
+      id: 'diag-json-1',
+      title: 'بنية الخلية الحيوانية',
+      englishSubject: 'Animal Cell Organelles',
+      imageUrl: 'https://example.org/cell.png',
+      thumbnailUrl: 'https://example.org/cell-thumb.png',
+      sourceName: 'Wikimedia Commons',
+      sourceUrl: 'https://commons.wikimedia.org/wiki/File:Animal_cell.svg',
+      topicTitle: 'Cell Biology',
+      relatedConcepts: ['Mitochondria', 'Golgi Apparatus'],
+      licenseName: 'Public Domain',
+      allowsDownload: true,
+      description: 'Annotated diagram of an animal cell.',
+    );
+
+    final restored = DiagramItem.fromJson(diagram.toJson());
+    expect(restored.id, diagram.id);
+    expect(restored.title, diagram.title);
+    expect(restored.englishSubject, diagram.englishSubject);
+    expect(restored.imageUrl, diagram.imageUrl);
+    expect(restored.thumbnailUrl, diagram.thumbnailUrl);
+    expect(restored.sourceUrl, diagram.sourceUrl);
+    expect(restored.relatedConcepts, diagram.relatedConcepts);
+    expect(restored.allowsDownload, isTrue);
+    expect(restored.description, diagram.description);
+  });
+
   test('DiagramService.isLicenseDownloadable and failed URL filtering work', () {
     expect(DiagramService.isLicenseDownloadable('CC BY-SA 4.0'), isTrue);
     expect(DiagramService.isLicenseDownloadable('Public Domain (NASA)'), isTrue);
@@ -69,6 +98,7 @@ void main() {
       id: 'broken-1',
       title: 'Broken',
       imageUrl: 'https://example.org/broken-404.png',
+      thumbnailUrl: 'https://example.org/broken-thumb-404.png',
       sourceName: 'Test',
       topicTitle: 'Test',
       licenseName: 'Public Domain',
@@ -84,9 +114,39 @@ void main() {
       allowsDownload: true,
     );
 
-    DiagramService.instance.markUrlFailed(broken.imageUrl);
+    DiagramService.instance.markDiagramFailed(broken);
     final filtered = DiagramService.instance.filterValidItems([broken, valid]);
     expect(filtered.map((e) => e.id).toList(), ['valid-1']);
+  });
+
+  test('DiagramService persists liked, saved, and downloaded diagrams', () async {
+    SharedPreferences.setMockInitialValues({});
+    await DiagramService.instance.clearAllMarks();
+
+    const diagram = DiagramItem(
+      id: 'persist-1',
+      title: 'Neuron Structure',
+      englishSubject: 'Neuron Structure',
+      imageUrl: 'https://example.org/neuron.png',
+      sourceName: 'NIH',
+      topicTitle: 'Neuroanatomy',
+      licenseName: 'CC BY-SA 3.0',
+      allowsDownload: true,
+    );
+
+    expect(await DiagramService.instance.toggleLike(diagram), isTrue);
+    expect(await DiagramService.instance.toggleSave(diagram), isTrue);
+    await DiagramService.instance.markDownloaded(diagram);
+
+    final state = await DiagramService.instance.loadPersistedState();
+    expect(state.liked.contains('persist-1'), isTrue);
+    expect(state.saved.contains('persist-1'), isTrue);
+    expect(state.downloaded.contains('persist-1'), isTrue);
+    expect(state.savedItems.map((e) => e.id), ['persist-1']);
+    expect(state.likedItems.map((e) => e.id), ['persist-1']);
+    expect(state.downloadedItems.map((e) => e.id), ['persist-1']);
+
+    await DiagramService.instance.clearAllMarks();
   });
 
   test('AppStrings exposes الصور title and concise Arabic rights notice', () {

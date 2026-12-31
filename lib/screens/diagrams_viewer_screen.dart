@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 import '../l10n/app_strings.dart';
 import '../models/diagram_item.dart';
 import '../services/diagram_service.dart';
@@ -40,9 +41,6 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
   int _nextPage = 1;
   Timer? _autoHideTimer;
 
-  Set<String> _likedIds = {};
-  Set<String> _savedIds = {};
-
   @override
   void initState() {
     super.initState();
@@ -61,22 +59,13 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
     }
 
     _zoomController.addListener(_onZoomChanged);
-    _loadMarks();
     _resetAutoHide();
-    if (_seriesList.length <= 2) {
+    if (_seriesList.length <= 2 ||
+        _currentSeriesIndex >= _seriesList.length - 2) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _prefetchMoreSeries();
       });
     }
-  }
-
-  Future<void> _loadMarks() async {
-    final marks = await DiagramService.instance.loadUserMarks();
-    if (!mounted) return;
-    setState(() {
-      _likedIds = marks.liked;
-      _savedIds = marks.saved;
-    });
   }
 
   Future<void> _prefetchMoreSeries() async {
@@ -154,28 +143,30 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
 
   Future<void> _handleLike(DiagramItem item) async {
     _resetAutoHide();
-    final liked = await DiagramService.instance.toggleLike(item.id);
-    if (!mounted) return;
-    setState(() {
-      if (liked) {
-        _likedIds.add(item.id);
-      } else {
-        _likedIds.remove(item.id);
-      }
-    });
+    await context.read<AppState>().toggleDiagramLike(item);
   }
 
   Future<void> _handleSave(DiagramItem item) async {
     _resetAutoHide();
-    final saved = await DiagramService.instance.toggleSave(item.id);
-    if (!mounted) return;
-    setState(() {
-      if (saved) {
-        _savedIds.add(item.id);
-      } else {
-        _savedIds.remove(item.id);
-      }
-    });
+    await context.read<AppState>().toggleDiagramSave(item);
+  }
+
+  Future<void> _handleShare(DiagramItem item) async {
+    _resetAutoHide();
+    final link = (item.sourceUrl != null && item.sourceUrl!.trim().isNotEmpty)
+        ? item.sourceUrl!.trim()
+        : item.imageUrl;
+    final parts = <String>[
+      item.title,
+      '${item.sourceName} (${item.licenseName})',
+      if (link.isNotEmpty) link,
+    ];
+    await SharePlus.instance.share(
+      ShareParams(
+        text: parts.join('\n'),
+        subject: item.title,
+      ),
+    );
   }
 
   Future<void> _handleDownload(DiagramItem item, AppStrings s) async {
@@ -184,6 +175,10 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
     setState(() => _downloading = true);
     try {
       final path = await DiagramService.instance.downloadDiagram(item);
+      if (!mounted) return;
+      if (path != null) {
+        await context.read<AppState>().markDiagramDownloaded(item);
+      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -216,7 +211,8 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = context.watch<AppState>().strings;
+    final appState = context.watch<AppState>();
+    final s = appState.strings;
     final cs = Theme.of(context).colorScheme;
 
     if (_seriesList.isEmpty) {
@@ -228,8 +224,8 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
     }
 
     final current = _currentItem;
-    final isLiked = _likedIds.contains(current.id);
-    final isSaved = _savedIds.contains(current.id);
+    final isLiked = appState.isDiagramLiked(current.id);
+    final isSaved = appState.isDiagramSaved(current.id);
     final lockSwipes = _isZoomed || _pointerCount >= 2;
     final keywords = current.orderedKeywords;
 
@@ -356,7 +352,7 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                   },
                                   errorBuilder: (_, _, _) {
                                     DiagramService.instance
-                                        .markUrlFailed(item.imageUrl);
+                                        .markDiagramFailed(item);
                                     return SizedBox(
                                       height: 220,
                                       width: 220,
@@ -490,6 +486,11 @@ class _DiagramsViewerScreenState extends State<DiagramsViewerScreen> {
                                   ),
                                   tooltip: s.save,
                                   onPressed: () => _handleSave(current),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.share_outlined),
+                                  tooltip: s.share,
+                                  onPressed: () => _handleShare(current),
                                 ),
                                 if (current.allowsDownload)
                                   IconButton(

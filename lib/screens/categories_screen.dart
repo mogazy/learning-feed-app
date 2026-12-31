@@ -430,6 +430,7 @@ class _CategoryDiagramsScreen extends StatefulWidget {
 }
 
 class _CategoryDiagramsScreenState extends State<_CategoryDiagramsScreen> {
+  final ScrollController _scrollController = ScrollController();
   List<DiagramSeries> _series = [];
   bool _loading = true;
   bool _loadingMore = false;
@@ -438,7 +439,23 @@ class _CategoryDiagramsScreenState extends State<_CategoryDiagramsScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     _load(refresh: true);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients || _loading || _loadingMore) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 300) {
+      _load(refresh: false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _load({required bool refresh}) async {
@@ -506,6 +523,7 @@ class _CategoryDiagramsScreenState extends State<_CategoryDiagramsScreen> {
               : RefreshIndicator(
                   onRefresh: () => _load(refresh: true),
                   child: ListView.builder(
+                    controller: _scrollController,
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     itemCount: entries.length + 1,
                     itemBuilder: (context, index) {
@@ -551,7 +569,7 @@ class _CategoryDiagramsScreenState extends State<_CategoryDiagramsScreen> {
                                   fit: BoxFit.cover,
                                   errorBuilder: (_, _, _) {
                                     DiagramService.instance
-                                        .markUrlFailed(item.imageUrl);
+                                        .markDiagramFailed(item);
                                     WidgetsBinding.instance
                                         .addPostFrameCallback((_) {
                                       if (mounted) setState(() {});

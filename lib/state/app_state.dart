@@ -3,9 +3,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/app_strings.dart';
 import '../models/ai_models.dart';
 import '../models/content_item.dart';
+import '../models/diagram_item.dart';
 import '../models/keyword_item.dart';
 import '../services/ai_service.dart';
 import '../services/database_service.dart';
+import '../services/diagram_service.dart';
 import '../services/live_feed_service.dart';
 import '../services/secure_storage_service.dart';
 import '../theme/app_theme.dart';
@@ -68,9 +70,19 @@ class AppState extends ChangeNotifier {
 
   int _currentPage = 1;
 
-  int get savedCount => _items.where((e) => e.isSaved).length;
-  int get downloadedCount => _items.where((e) => e.isDownloaded).length;
-  int get likedCount => _items.where((e) => e.isLiked).length;
+  List<DiagramItem> _savedDiagrams = [];
+  List<DiagramItem> _likedDiagrams = [];
+  List<DiagramItem> _downloadedDiagrams = [];
+  Set<String> _likedDiagramIds = {};
+  Set<String> _savedDiagramIds = {};
+  Set<String> _downloadedDiagramIds = {};
+
+  int get savedCount =>
+      _items.where((e) => e.isSaved).length + _savedDiagrams.length;
+  int get downloadedCount =>
+      _items.where((e) => e.isDownloaded).length + _downloadedDiagrams.length;
+  int get likedCount =>
+      _items.where((e) => e.isLiked).length + _likedDiagrams.length;
   int get viewedCount => _items.where((e) => e.isViewed).length;
 
   List<ContentItem> get savedItems =>
@@ -81,6 +93,15 @@ class AppState extends ChangeNotifier {
       _items.where((e) => e.isLiked).toList();
   List<ContentItem> get viewedItems =>
       _items.where((e) => e.isViewed).toList();
+
+  List<DiagramItem> get savedDiagrams => List.unmodifiable(_savedDiagrams);
+  List<DiagramItem> get likedDiagrams => List.unmodifiable(_likedDiagrams);
+  List<DiagramItem> get downloadedDiagrams =>
+      List.unmodifiable(_downloadedDiagrams);
+
+  bool isDiagramLiked(String id) => _likedDiagramIds.contains(id);
+  bool isDiagramSaved(String id) => _savedDiagramIds.contains(id);
+  bool isDiagramDownloaded(String id) => _downloadedDiagramIds.contains(id);
 
   Future<void> init() async {
     final prefs = await _getPrefs();
@@ -133,7 +154,38 @@ class AppState extends ChangeNotifier {
   Future<void> refreshData() async {
     _items = await _db.getAllItems();
     _keywords = await _db.getAllKeywords();
+    await _syncDiagramMarks();
     _recommendedFeed = _computeRecommendedFeed();
+    notifyListeners();
+  }
+
+  Future<void> _syncDiagramMarks() async {
+    final state = await DiagramService.instance.loadPersistedState();
+    _likedDiagramIds = state.liked;
+    _savedDiagramIds = state.saved;
+    _downloadedDiagramIds = state.downloaded;
+    _likedDiagrams = state.likedItems;
+    _savedDiagrams = state.savedItems;
+    _downloadedDiagrams = state.downloadedItems;
+  }
+
+  Future<bool> toggleDiagramLike(DiagramItem item) async {
+    final liked = await DiagramService.instance.toggleLike(item);
+    await _syncDiagramMarks();
+    notifyListeners();
+    return liked;
+  }
+
+  Future<bool> toggleDiagramSave(DiagramItem item) async {
+    final saved = await DiagramService.instance.toggleSave(item);
+    await _syncDiagramMarks();
+    notifyListeners();
+    return saved;
+  }
+
+  Future<void> markDiagramDownloaded(DiagramItem item) async {
+    await DiagramService.instance.markDownloaded(item);
+    await _syncDiagramMarks();
     notifyListeners();
   }
 
@@ -463,6 +515,7 @@ class AppState extends ChangeNotifier {
   Future<void> clearAllData() async {
     await _db.clearAllData();
     await _secure.clearAllKeys();
+    await DiagramService.instance.clearAllMarks();
     await refreshData();
   }
 }

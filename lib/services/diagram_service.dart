@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,18 +12,29 @@ class DiagramService {
   static final DiagramService instance = DiagramService._();
 
   static const Duration _timeout = Duration(seconds: 9);
+  static const Duration _downloadTimeout = Duration(seconds: 25);
   static const Map<String, String> _headers = {
     'User-Agent': 'LAVEXA-Educational-App/1.0 (https://lavexa.app)',
     'Accept': 'application/json',
   };
+  static const Map<String, String> _imageHeaders = {
+    'User-Agent': 'LAVEXA-Educational-App/1.0 (https://lavexa.app)',
+    'Accept': 'image/*,*/*;q=0.8',
+  };
+  static const MethodChannel _mediaStoreChannel =
+      MethodChannel('com.lavexa.app/media_store');
 
   static const String _likedPrefsKey = 'lavexa_liked_diagrams';
   static const String _savedPrefsKey = 'lavexa_saved_diagrams';
+  static const String _downloadedPrefsKey = 'lavexa_downloaded_diagrams';
+  static const String _persistedItemsPrefsKey = 'lavexa_persisted_diagrams_v1';
 
   final Map<bool, List<DiagramSeries>> _seriesCache = {};
   final Set<String> _failedUrls = {};
-  Set<String> _likedIds = {};
-  Set<String> _savedIds = {};
+  final List<String> _likedIds = [];
+  final List<String> _savedIds = [];
+  final List<String> _downloadedIds = [];
+  final Map<String, DiagramItem> _persistedItems = {};
   bool _prefsLoaded = false;
 
   static const List<({
@@ -106,50 +118,167 @@ class DiagramService {
     }
   }
 
+  void markDiagramFailed(DiagramItem item) {
+    markUrlFailed(item.imageUrl);
+    if (item.thumbnailUrl != null) {
+      markUrlFailed(item.thumbnailUrl!);
+    }
+  }
+
   bool isUrlBlocked(String url) {
     final clean = url.trim();
     return clean.isEmpty || _failedUrls.contains(clean);
   }
 
   List<DiagramItem> filterValidItems(List<DiagramItem> items) {
-    return items.where((item) => !isUrlBlocked(item.imageUrl)).toList();
+    return items
+        .where((item) =>
+            !isUrlBlocked(item.imageUrl) &&
+            (item.thumbnailUrl == null || !isUrlBlocked(item.thumbnailUrl!)))
+        .toList();
   }
 
   Future<void> _ensurePrefs() async {
     if (_prefsLoaded) return;
     final prefs = await SharedPreferences.getInstance();
-    _likedIds = (prefs.getStringList(_likedPrefsKey) ?? const []).toSet();
-    _savedIds = (prefs.getStringList(_savedPrefsKey) ?? const []).toSet();
+    _likedIds
+      ..clear()
+      ..addAll(prefs.getStringList(_likedPrefsKey) ?? const []);
+    _savedIds
+      ..clear()
+      ..addAll(prefs.getStringList(_savedPrefsKey) ?? const []);
+    _downloadedIds
+      ..clear()
+      ..addAll(prefs.getStringList(_downloadedPrefsKey) ?? const []);
+
+    _persistedItems.clear();
+    final rawItemsJson = prefs.getString(_persistedItemsPrefsKey);
+    if (rawItemsJson != null && rawItemsJson.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawItemsJson) as Map<String, dynamic>;
+        for (final entry in decoded.entries) {
+          if (entry.value is Map<String, dynamic>) {
+            _persistedItems[entry.key] =
+                DiagramItem.fromJson(entry.value as Map<String, dynamic>);
+          } else if (entry.value is Map) {
+            _persistedItems[entry.key] = DiagramItem.fromJson(
+              Map<String, dynamic>.from(entry.value as Map),
+            );
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Backfill any IDs from curated fallback if metadata was not yet stored.
+    final allReferencedIds = {..._likedIds, ..._savedIds, ..._downloadedIds};
+    if (allReferencedIds.any((id) => !_persistedItems.containsKey(id))) {
+      for (final series in _curatedFallbackSeries(isArabic: true)) {
+        for (final item in series.items) {
+          if (allReferencedIds.contains(item.id)) {
+            _persistedItems.putIfAbsent(item.id, () => item);
+          }
+        }
+      }
+    }
+
     _prefsLoaded = true;
+  }
+
+  Future<void> _persistAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_likedPrefsKey, _likedIds);
+    await prefs.setStringList(_savedPrefsKey, _savedIds);
+    await prefs.setStringList(_downloadedPrefsKey, _downloadedIds);
+
+    final keepIds = {..._likedIds, ..._savedIds, ..._downloadedIds};
+    _persistedItems.removeWhere((id, _) => !keepIds.contains(id));
+
+    final encoded = <String, dynamic>{
+      for (final entry in _persistedItems.entries) entry.key: entry.value.toJson(),
+    };
+    await prefs.setString(_persistedItemsPrefsKey, jsonEncode(encoded));
+  }
+
+  List<DiagramItem> _resolveItemsForIds(List<String> ids) {
+    final result = <DiagramItem>[];
+    for (final id in ids.reversed) {
+      final item = _persistedItems[id];
+      if (item != null) {
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  Future<({
+    Set<String> liked,
+    Set<String> saved,
+    Set<String> downloaded,
+    List<DiagramItem> likedItems,
+    List<DiagramItem> savedItems,
+    List<DiagramItem> downloadedItems,
+  })> loadPersistedState() async {
+    await _ensurePrefs();
+    return (
+      liked: Set<String>.from(_likedIds),
+      saved: Set<String>.from(_savedIds),
+      downloaded: Set<String>.from(_downloadedIds),
+      likedItems: _resolveItemsForIds(_likedIds),
+      savedItems: _resolveItemsForIds(_savedIds),
+      downloadedItems: _resolveItemsForIds(_downloadedIds),
+    );
   }
 
   Future<({Set<String> liked, Set<String> saved})> loadUserMarks() async {
     await _ensurePrefs();
-    return (liked: Set<String>.from(_likedIds), saved: Set<String>.from(_savedIds));
+    return (
+      liked: Set<String>.from(_likedIds),
+      saved: Set<String>.from(_savedIds),
+    );
   }
 
-  Future<bool> toggleLike(String diagramId) async {
+  Future<bool> toggleLike(DiagramItem item) async {
     await _ensurePrefs();
-    if (_likedIds.contains(diagramId)) {
-      _likedIds.remove(diagramId);
+    final id = item.id;
+    if (_likedIds.contains(id)) {
+      _likedIds.remove(id);
     } else {
-      _likedIds.add(diagramId);
+      _likedIds.add(id);
+      _persistedItems[id] = item;
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_likedPrefsKey, _likedIds.toList());
-    return _likedIds.contains(diagramId);
+    await _persistAll();
+    return _likedIds.contains(id);
   }
 
-  Future<bool> toggleSave(String diagramId) async {
+  Future<bool> toggleSave(DiagramItem item) async {
     await _ensurePrefs();
-    if (_savedIds.contains(diagramId)) {
-      _savedIds.remove(diagramId);
+    final id = item.id;
+    if (_savedIds.contains(id)) {
+      _savedIds.remove(id);
     } else {
-      _savedIds.add(diagramId);
+      _savedIds.add(id);
+      _persistedItems[id] = item;
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_savedPrefsKey, _savedIds.toList());
-    return _savedIds.contains(diagramId);
+    await _persistAll();
+    return _savedIds.contains(id);
+  }
+
+  Future<void> markDownloaded(DiagramItem item) async {
+    await _ensurePrefs();
+    if (!_downloadedIds.contains(item.id)) {
+      _downloadedIds.add(item.id);
+    }
+    _persistedItems[item.id] = item;
+    await _persistAll();
+  }
+
+  Future<void> clearAllMarks() async {
+    await _ensurePrefs();
+    _likedIds.clear();
+    _savedIds.clear();
+    _downloadedIds.clear();
+    _persistedItems.clear();
+    await _persistAll();
   }
 
   /// Determines whether an explicit license string permits local device download.
@@ -179,40 +308,50 @@ class DiagramService {
     final uri = Uri.tryParse(item.imageUrl);
     if (uri == null) return null;
 
-    final res = await http.get(uri, headers: _headers).timeout(_timeout);
+    final res = await http
+        .get(uri, headers: _imageHeaders)
+        .timeout(_downloadTimeout);
     if (res.statusCode != 200 || res.bodyBytes.isEmpty) {
       throw Exception('HTTP ${res.statusCode}');
     }
 
-    Directory? targetDir;
-    if (Platform.isAndroid) {
-      final publicDownloads = Directory('/storage/emulated/0/Download/LAVEXA');
-      try {
-        if (!await publicDownloads.exists()) {
-          await publicDownloads.create(recursive: true);
-        }
-        targetDir = publicDownloads;
-      } catch (_) {
-        targetDir = null;
-      }
-    }
-
-    if (targetDir == null) {
-      Directory? baseDir;
-      try {
-        baseDir = await getDownloadsDirectory();
-      } catch (_) {}
-      baseDir ??= await getApplicationDocumentsDirectory();
-      targetDir = Directory('${baseDir.path}/LAVEXA_Diagrams');
-      if (!await targetDir.exists()) {
-        await targetDir.create(recursive: true);
-      }
-    }
-
     final safeName = item.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     final ext = _inferExtension(item.imageUrl, res.headers['content-type']);
-    final file = File('${targetDir.path}/$safeName$ext');
+    final fileName = '$safeName$ext';
+    final mimeType = _inferMimeType(ext, res.headers['content-type']);
+
+    if (Platform.isAndroid) {
+      try {
+        final savedPath = await _mediaStoreChannel.invokeMethod<String>(
+          'saveImage',
+          {
+            'bytes': res.bodyBytes,
+            'fileName': fileName,
+            'mimeType': mimeType,
+          },
+        );
+        if (savedPath != null && savedPath.isNotEmpty) {
+          await markDownloaded(item);
+          return savedPath;
+        }
+      } catch (_) {
+        // Fall through to app/downloads directory fallback.
+      }
+    }
+
+    Directory? baseDir;
+    try {
+      baseDir = await getDownloadsDirectory();
+    } catch (_) {}
+    baseDir ??= await getApplicationDocumentsDirectory();
+    final targetDir = Directory('${baseDir.path}/LAVEXA_Diagrams');
+    if (!await targetDir.exists()) {
+      await targetDir.create(recursive: true);
+    }
+
+    final file = File('${targetDir.path}/$fileName');
     await file.writeAsBytes(res.bodyBytes, flush: true);
+    await markDownloaded(item);
     return file.path;
   }
 
@@ -225,6 +364,14 @@ class DiagramService {
     if (path.endsWith('.png')) return '.png';
     if (path.endsWith('.webp')) return '.webp';
     return '.jpg';
+  }
+
+  String _inferMimeType(String ext, String? contentType) {
+    final ct = (contentType ?? '').split(';').first.trim().toLowerCase();
+    if (ct.startsWith('image/')) return ct;
+    if (ext == '.png') return 'image/png';
+    if (ext == '.webp') return 'image/webp';
+    return 'image/jpeg';
   }
 
   Future<List<DiagramSeries>> fetchDiagramSeries({
@@ -379,6 +526,7 @@ class DiagramService {
   Future<List<DiagramItem>> searchDiagrams(
     String query, {
     required bool isArabic,
+    int page = 1,
   }) async {
     final q = query.trim();
     if (q.isEmpty) return [];
@@ -393,24 +541,30 @@ class DiagramService {
 
     void addIfValid(DiagramItem item) {
       if (isUrlBlocked(item.imageUrl)) return;
+      if (item.thumbnailUrl != null && isUrlBlocked(item.thumbnailUrl!)) return;
       if (seenIds.add(item.id)) {
         matches.add(item);
       }
     }
 
-    // 1. Search cached + curated items against title, englishSubject, description, keywords
-    final cached = _seriesCache[isArabic] ?? _curatedFallbackSeries(isArabic: isArabic);
-    for (final series in cached) {
-      for (final item in series.items) {
-        final haystack = [
-          item.title,
-          item.englishSubject ?? '',
-          item.description ?? '',
-          item.topicTitle,
-          ...item.relatedConcepts,
-        ].join(' ').toLowerCase();
-        if (terms.every((t) => haystack.contains(t))) {
-          addIfValid(item);
+    if (page <= 1) {
+      // 1. Search cached + curated items against title, englishSubject, description, keywords
+      final cached = [
+        ...?_seriesCache[isArabic],
+        ..._curatedFallbackSeries(isArabic: isArabic),
+      ];
+      for (final series in cached) {
+        for (final item in series.items) {
+          final haystack = [
+            item.title,
+            item.englishSubject ?? '',
+            item.description ?? '',
+            item.topicTitle,
+            ...item.relatedConcepts,
+          ].join(' ').toLowerCase();
+          if (terms.every((t) => haystack.contains(t))) {
+            addIfValid(item);
+          }
         }
       }
     }
@@ -419,18 +573,20 @@ class DiagramService {
     try {
       final live = await Future.wait([
         _fetchWikimediaSeries(
-          id: 'search-wm-${q.hashCode}',
+          id: 'search-wm-${q.hashCode}-p$page',
           searchQuery: '$q diagram',
           topicTitle: q,
           publisherName: 'Wikimedia Commons',
           concepts: [q, 'Scientific Diagram', 'Educational Reference'],
+          offset: (page - 1) * 8,
         ).catchError((_) => null),
         _fetchNasaSeries(
-          id: 'search-nasa-${q.hashCode}',
+          id: 'search-nasa-${q.hashCode}-p$page',
           searchQuery: q,
           topicTitle: q,
           publisherName: 'NASA Image Library',
           concepts: [q, 'Space Science', 'Imagery'],
+          page: page,
         ).catchError((_) => null),
       ]);
       for (final s in live) {

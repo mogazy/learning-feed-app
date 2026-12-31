@@ -25,6 +25,7 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _controller = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   final LiveFeedService _liveFeed = LiveFeedService();
 
   int _filterIndex = 0; // 0: All, 1: Research, 2: Articles, 3: Books, 4: Videos, 5: الصور
@@ -33,12 +34,16 @@ class _SearchScreenState extends State<SearchScreen> {
   List<DiagramItem> _diagramResults = [];
   bool _loadingLive = false;
   bool _loadingDiagrams = false;
+  bool _loadingMoreDiagrams = false;
+  int _diagramPage = 1;
+  bool _hasMoreDiagrams = true;
   String? _errorMsg;
   Timer? _debounce;
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     final initial = widget.initialQuery?.trim() ?? '';
     if (initial.isNotEmpty) {
       _controller.text = initial;
@@ -51,6 +56,20 @@ class _SearchScreenState extends State<SearchScreen> {
       });
     } else {
       _runLocalSearch('');
+    }
+  }
+
+  void _onScroll() {
+    if (!_isImagesOnly ||
+        !_scrollController.hasClients ||
+        _loadingDiagrams ||
+        _loadingMoreDiagrams ||
+        !_hasMoreDiagrams) {
+      return;
+    }
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 280) {
+      _loadMoreDiagrams();
     }
   }
 
@@ -123,7 +142,13 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _runDiagramSearch(String query) async {
     final isArabic = context.read<AppState>().isArabic;
     final clean = query.trim();
-    if (mounted) setState(() => _loadingDiagrams = true);
+    if (mounted) {
+      setState(() {
+        _loadingDiagrams = true;
+        _diagramPage = 1;
+        _hasMoreDiagrams = true;
+      });
+    }
     try {
       List<DiagramItem> results;
       if (clean.isEmpty && _isImagesOnly) {
@@ -135,6 +160,7 @@ class _SearchScreenState extends State<SearchScreen> {
         results = await DiagramService.instance.searchDiagrams(
           clean,
           isArabic: isArabic,
+          page: 1,
         );
       }
       if (!mounted) return;
@@ -145,6 +171,45 @@ class _SearchScreenState extends State<SearchScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _loadingDiagrams = false);
+    }
+  }
+
+  Future<void> _loadMoreDiagrams() async {
+    if (_loadingMoreDiagrams || !_hasMoreDiagrams) return;
+    final isArabic = context.read<AppState>().isArabic;
+    final clean = _controller.text.trim();
+    setState(() => _loadingMoreDiagrams = true);
+    final nextPage = _diagramPage + 1;
+    try {
+      List<DiagramItem> more;
+      if (clean.isEmpty) {
+        final series = await DiagramService.instance.fetchMoreSeries(
+          isArabic: isArabic,
+          page: nextPage,
+        );
+        more = series.expand((s) => s.items).toList();
+      } else {
+        more = await DiagramService.instance.searchDiagrams(
+          clean,
+          isArabic: isArabic,
+          page: nextPage,
+        );
+      }
+      if (!mounted) return;
+      final existingIds = _diagramResults.map((e) => e.id).toSet();
+      final fresh = DiagramService.instance
+          .filterValidItems(more)
+          .where((e) => !existingIds.contains(e.id))
+          .toList();
+      setState(() {
+        _diagramPage = nextPage;
+        _diagramResults = [..._diagramResults, ...fresh];
+        _hasMoreDiagrams = fresh.isNotEmpty;
+        _loadingMoreDiagrams = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMoreDiagrams = false);
     }
   }
 
@@ -188,7 +253,6 @@ class _SearchScreenState extends State<SearchScreen> {
     final valid = DiagramService.instance.filterValidItems(_diagramResults);
     if (valid.isEmpty) return;
     final clamped = index.clamp(0, valid.length - 1);
-    final isArabic = context.read<AppState>().isArabic;
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => DiagramsViewerScreen(
@@ -206,8 +270,6 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       ),
     );
-    // Keep isArabic referenced cleanly if needed
-    assert(isArabic || !isArabic);
   }
 
   void _openItem(ContentItem item) {
@@ -223,6 +285,8 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -305,6 +369,7 @@ class _SearchScreenState extends State<SearchScreen> {
           ),
           Expanded(
             child: ListView(
+              controller: _scrollController,
               children: [
                 if (_filterIndex == 0 && validDiagrams.isNotEmpty) ...[
                   Padding(
@@ -365,7 +430,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                       fit: BoxFit.cover,
                                       errorBuilder: (_, _, _) {
                                         DiagramService.instance
-                                            .markUrlFailed(item.imageUrl);
+                                            .markDiagramFailed(item);
                                         WidgetsBinding.instance
                                             .addPostFrameCallback((_) {
                                           if (mounted) setState(() {});
@@ -432,7 +497,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, _, _) {
                                   DiagramService.instance
-                                      .markUrlFailed(validDiagrams[i].imageUrl);
+                                      .markDiagramFailed(validDiagrams[i]);
                                   WidgetsBinding.instance
                                       .addPostFrameCallback((_) {
                                     if (mounted) setState(() {});
@@ -482,6 +547,11 @@ class _SearchScreenState extends State<SearchScreen> {
                           ],
                         ),
                       ),
+                    ),
+                  if (_loadingMoreDiagrams)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
                     ),
                   if (!_loadingDiagrams && validDiagrams.isEmpty)
                     Padding(
